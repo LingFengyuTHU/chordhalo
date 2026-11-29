@@ -15,6 +15,7 @@ import {
 } from './palette'
 import { drawWheel } from './wheel'
 import { parseLyrics } from './lyrics'
+import { StageParticles } from './particles'
 
 function el<T extends Element = HTMLElement>(id: string) {
   return document.getElementById(id) as unknown as T
@@ -28,6 +29,63 @@ const dialog = el<HTMLDialogElement>('dialog'),
 const select = (id: string) => el<HTMLSelectElement>(id)
 const input = (id: string) => el<HTMLInputElement>(id)
 const button = (id: string) => el<HTMLButtonElement>(id)
+const effects = new StageParticles(el<HTMLCanvasElement>('particles'))
+const preferences = {
+  palmStrum: true,
+  particles: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  transparency: 0,
+}
+try {
+  const saved = JSON.parse(
+    localStorage.getItem('chordhalo.performance') || '{}',
+  )
+  if (typeof saved?.palmStrum === 'boolean')
+    preferences.palmStrum = saved.palmStrum
+  if (typeof saved?.particles === 'boolean')
+    preferences.particles = saved.particles
+  if (
+    Number.isInteger(saved?.transparency) &&
+    saved.transparency >= 0 &&
+    saved.transparency <= 100
+  )
+    preferences.transparency = saved.transparency
+} catch {
+  /* Performance preferences are optional. */
+}
+function showPreferences() {
+  input('palm-strum').checked = preferences.palmStrum
+  input('particles-enabled').checked = preferences.particles
+  input('transparency').value = String(preferences.transparency)
+  el('transparency-value').textContent = preferences.transparency + '%'
+  svg.style.setProperty(
+    '--sector-fill',
+    String(1 - preferences.transparency / 100),
+  )
+  effects.setEnabled(preferences.particles)
+}
+function savePreferences() {
+  try {
+    localStorage.setItem('chordhalo.performance', JSON.stringify(preferences))
+  } catch {
+    /* Keep in memory. */
+  }
+}
+input('transparency').oninput = () => {
+  preferences.transparency = +input('transparency').value
+  showPreferences()
+}
+input('transparency').onchange = savePreferences
+input('particles-enabled').onchange = () => {
+  preferences.particles = input('particles-enabled').checked
+  showPreferences()
+  savePreferences()
+}
+input('palm-strum').onchange = () => {
+  preferences.palmStrum = input('palm-strum').checked
+  if (preferences.palmStrum && cameraActive) primeStrum()
+  savePreferences()
+}
+showPreferences()
 const palette = loadPalette()
 const chords = () =>
   palette.slots.map((s) => chordFor(s, palette.key, palette.mode))
@@ -40,6 +98,8 @@ let active = 0,
 let running = false,
   loading = false,
   fillQueued = false
+let sectionBar: number | null = null
+let phrase = ''
 let camera: HandCamera | undefined,
   cameraActive = false
 let startTime = 0,
@@ -61,7 +121,15 @@ const music = new Accompaniment((s) => {
     if (i >= 0) active = i
   }
   section = s.section
-  if (queuedSection === section) queuedSection = null
+  if (queuedSection === section && sectionBar !== null && s.bar >= sectionBar) {
+    queuedSection = null
+    sectionBar = null
+  }
+  phrase = s.transition
+    ? `过门 · 进入 ${s.transition} 段`
+    : s.fillName
+      ? `加花 · ${s.fillName}`
+      : ''
   if (s.fill) fillQueued = false
   if (!startTime) startTime = performance.now()
   el('bar').textContent = `第 ${s.bar} 小节 · ${s.beat}/4`
@@ -81,7 +149,7 @@ function refresh() {
   el('pending').textContent =
     queued === null
       ? running
-        ? section + ' 段演奏中'
+        ? phrase || section + ' 段演奏中'
         : '等待开始'
       : '下一拍 · ' + chordLabel(chords()[queued])
   el('stage-key').textContent =
@@ -103,7 +171,11 @@ function refresh() {
       b.setAttribute('aria-pressed', String(s === section))
       b.classList.toggle('waiting', s === queuedSection)
       b.textContent =
-        s === queuedSection ? s + ' 下一小节' : s === 'A' ? 'A 主歌' : 'B 副歌'
+        s === queuedSection
+          ? s + ' · 第 ' + sectionBar + ' 小节'
+          : s === 'A'
+            ? 'A 主歌'
+            : 'B 副歌'
     })
   button('fill').disabled = !running || fillQueued
   button('fill').innerHTML = fillQueued
@@ -139,18 +211,27 @@ function choose(i: number) {
   } else active = i
   refresh()
 }
-function chooseSection(s: Section) {
+function effectAt(action: 'fill' | 'section' | 'strum', point?: Point | null) {
+  if (!preferences.particles) return
+  effects.burst(
+    action,
+    point ?? { x: stage.clientWidth * 0.82, y: stage.clientHeight * 0.66 },
+  )
+}
+function chooseSection(s: Section, point?: Point | null) {
   if (loading) return
+  if (s !== (queuedSection ?? section)) effectAt('section', point)
   if (running) {
-    music.queueSection(s)
-    queuedSection = s === section ? null : s
+    sectionBar = music.queueSection(s)
+    queuedSection = sectionBar === null ? null : s
   } else section = s
   refresh()
 }
-function fill() {
+function fill(point?: Point | null) {
   if (running && !fillQueued) {
     music.queueFill()
     fillQueued = true
+    effectAt('fill', point)
     refresh()
   }
 }
@@ -163,6 +244,8 @@ async function play() {
     elapsed = 0
     queued = null
     queuedSection = null
+    sectionBar = null
+    phrase = ''
     fillQueued = false
     el('bar').textContent = '4/4 拍'
     document
@@ -222,7 +305,7 @@ input('volume').oninput = () => {
 }
 select('style').onchange = () => music.setStyle(select('style').value as Style)
 button('play').onclick = play
-button('fill').onclick = fill
+button('fill').onclick = () => fill()
 document
   .querySelectorAll<HTMLButtonElement>('[data-section]')
   .forEach(
@@ -248,19 +331,34 @@ function resetHover() {
   hover = -1
   confirmed = false
 }
-function pointer(p: { x: number; y: number } | null) {
-  if (!p || !video.videoWidth || dialog.open) {
-    finger.hidden = true
-    resetHover()
-    return
-  }
+type Point = { x: number; y: number }
+let rightPoint: Point | null = null
+function updateTrail(hand: 'left' | 'right', point: Point | null) {
+  if (hand === 'right') rightPoint = point
+  effects.trail(hand, point)
+}
+function stagePoint(p: Point | null): Point | null {
+  if (!p || !video.videoWidth || !video.videoHeight || dialog.open) return null
   const bounds = stage.getBoundingClientRect()
   const scale = Math.max(
     bounds.width / video.videoWidth,
     bounds.height / video.videoHeight,
   )
-  const x = (p.x - 0.5) * video.videoWidth * scale + bounds.width / 2,
-    y = (p.y - 0.5) * video.videoHeight * scale + bounds.height / 2
+  return {
+    x: (p.x - 0.5) * video.videoWidth * scale + bounds.width / 2,
+    y: (p.y - 0.5) * video.videoHeight * scale + bounds.height / 2,
+  }
+}
+function pointer(p: Point | null) {
+  const location = stagePoint(p)
+  updateTrail('left', location)
+  if (!location) {
+    finger.hidden = true
+    resetHover()
+    return
+  }
+  const { x, y } = location
+  const bounds = stage.getBoundingClientRect()
   finger.hidden = false
   finger.style.left = x + 'px'
   finger.style.top = y + 'px'
@@ -295,8 +393,16 @@ function cameraOff() {
   camera?.stop()
   cameraActive = false
   pointer(null)
+  updateTrail('right', null)
+  effects.clear()
   button('camera').textContent = '◎ 开启摄像头'
   el('input-state').textContent = '键盘 / 鼠标'
+}
+function primeStrum() {
+  music.setVolume(+input('volume').value / 100)
+  void music.prepareAudio().catch(() => {
+    notice('吉他音源加载失败，可点击「开始伴奏」重试。')
+  })
 }
 button('camera').onclick = async () => {
   if (cameraActive) {
@@ -307,14 +413,26 @@ button('camera').onclick = async () => {
   b.disabled = true
   b.textContent = '正在开启…'
   notice('')
+  if (preferences.palmStrum) primeStrum()
   try {
     const { HandCamera } = await import('./hands')
     camera = new HandCamera(video, {
       onPointer: pointer,
+      onRightPointer: (p) => updateTrail('right', stagePoint(p)),
       onGesture: (action) => {
-        if (dialog.open) return
-        if (action === 'fill') fill()
-        else chooseSection((queuedSection ?? section) === 'A' ? 'B' : 'A')
+        if (dialog.open || loading) return
+        if (action === 'fill') fill(rightPoint)
+        else if (action === 'section')
+          chooseSection(
+            (queuedSection ?? section) === 'A' ? 'B' : 'A',
+            rightPoint,
+          )
+        else if (preferences.palmStrum) {
+          effectAt('strum', rightPoint)
+          void music
+            .strumOnce(chords()[active])
+            .catch(() => notice('扫弦音源未就绪，请点击「开始伴奏」重试。'))
+        }
       },
       onError: (message) => {
         cameraOff()
@@ -336,17 +454,33 @@ button('camera').onclick = async () => {
     b.disabled = false
   }
 }
+let tipTimer = 0
 function openDialog(title: string) {
+  el('help-tip').hidden = true
+  clearTimeout(tipTimer)
   el('dialog-title').textContent = title
   body.replaceChildren()
   dialog.showModal()
   pointer(null)
+  updateTrail('right', null)
 }
 button('help').onclick = () => {
   openDialog('演奏指南')
-  body.innerHTML =
-    '<div class="dialog-copy"><p><b>先试四小节</b><br>默认 C 大调，用 1、5、6、4 依次选 C、G、Am、F。空格控制开始与停止，每次提前一点选好下一拍的和弦。</p><p><b>用手指选和弦</b><br>开启摄像头，把镜像左侧的食指尖移入扇区并停稳。光点表示识别位置，浅色实线表示当前和弦，金色虚线表示候选或待切换和弦。放下手后伴奏继续。</p><p><b>段落与加花</b><br>镜像右侧比 V 切换主歌与副歌，拇指与食指捏合请求一次加花，做完后松开。也可以按 A、B 选段，按 F 加花。</p><p><b>歌词</b><br>纯文本用 ↑ ↓ 翻行，LRC 从伴奏第一拍开始按时间显示。演奏前可选调、编辑和弦环。</p></div>'
+  body.innerHTML = `<dl class="guide-list">
+    <dt>准备弹唱</dt><dd>选好调、速度和吉他节奏型，点「开始伴奏」。需要手势控制时，开启摄像头并让双手分别出现在镜像画面两侧。</dd>
+    <dt>左手选和弦</dt><dd>用食指指向扇区，稍停后在下一拍换和弦。放下手，伴奏会继续。也可点选扇区，或按数字键 1–9。</dd>
+    <dt>右手演奏</dt><dd><b>V</b> 预约 A/B 切换，经专属过门进入目标段。<b>OK</b> 预约随机加花，拇指与食指成圈，其余手指舒展。<b>收手再张掌</b> 立即扫一次当前和弦。保持姿势只触发一次。</dd>
+    <dt>演奏控制</dt><dd>空格启停，A / B 选段，F 加花。在播放栏下方可开关张掌扫弦、粒子和调整色环透明度。导入纯文本歌词后用 ↑ ↓ 翻行，LRC 按时间显示。</dd>
+    </dl><button id="guide-enter" class="primary guide-enter">回到弹唱台</button>`
+  button('guide-enter').onclick = () => dialog.close()
 }
+dialog.addEventListener('close', () => {
+  if (el('dialog-title').textContent !== '演奏指南') return
+  el('help-tip').hidden = false
+  tipTimer = window.setTimeout(() => {
+    el('help-tip').hidden = true
+  }, 5000)
+})
 button('edit').onclick = () => {
   if (running || loading) return
   openDialog('编辑和弦环')
@@ -488,10 +622,14 @@ document.addEventListener('keydown', (e) => {
 })
 window.addEventListener('pagehide', () => {
   cameraOff()
-  if (running) {
-    music.stop()
-    running = false
-    refresh()
-  }
+  music.stop()
+  running = false
+  queued = null
+  queuedSection = null
+  sectionBar = null
+  fillQueued = false
+  phrase = ''
+  refresh()
 })
 redraw()
+button('help').click()

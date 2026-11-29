@@ -7,7 +7,13 @@ import simdBinary from '../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm
 import scalarLoader from '../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.js?url'
 import scalarBinary from '../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.wasm?url'
 
-export type HandGesture = 'section' | 'fill'
+import {
+  extended,
+  handPose,
+  RightHandGestures,
+  type HandGesture,
+} from './gestures'
+export type { HandGesture } from './gestures'
 export interface HandPoint {
   x: number
   y: number
@@ -15,38 +21,9 @@ export interface HandPoint {
 
 interface CameraCallbacks {
   onPointer(point: HandPoint | null): void
+  onRightPointer?(point: HandPoint | null): void
   onGesture(action: HandGesture): void
   onError(message: string): void
-}
-
-type Landmarks = HandLandmarkerResult['landmarks'][number]
-type SpatialPoint = Landmarks[number]
-
-function distance(a: SpatialPoint, b: SpatialPoint) {
-  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
-}
-
-// Use metric world coordinates for finger geometry, so rotating a hand or
-// changing the video aspect ratio doesn't change the gesture threshold.
-function extended(points: SpatialPoint[], tip: number) {
-  return (
-    distance(points[tip], points[0]) >
-    1.18 * distance(points[tip - 2], points[0])
-  )
-}
-
-function readGesture(points: SpatialPoint[]): HandGesture | null {
-  const palmWidth = distance(points[5], points[17])
-  if (distance(points[4], points[8]) < palmWidth * 0.32) return 'fill'
-  if (
-    extended(points, 8) &&
-    extended(points, 12) &&
-    !extended(points, 16) &&
-    !extended(points, 20)
-  ) {
-    return 'section'
-  }
-  return null
 }
 
 function cameraMessage(error: unknown): string {
@@ -87,9 +64,7 @@ export class HandCamera {
   private frame = 0
   private stream: MediaStream | null = null
   private detector: HandLandmarker | null = null
-  private candidate: HandGesture | null = null
-  private candidateSince = 0
-  private latched = false
+  private rightHand = new RightHandGestures()
 
   constructor(
     private video: HTMLVideoElement,
@@ -178,23 +153,19 @@ export class HandCamera {
       pointing ? { x: 1 - indexTip.x, y: indexTip.y } : null,
     )
 
-    if (right < 0) {
-      // A tracking dropout cannot prove the performer released a held gesture.
-      this.candidate = null
-      this.candidateSince = now
-      return
-    }
-    const pose = readGesture(result.worldLandmarks[right])
-    if (pose !== this.candidate) {
-      this.candidate = pose
-      this.candidateSince = now
-    }
-    const held = now - this.candidateSince
-    if (!pose && held >= 180) this.latched = false
-    if (pose && held >= 150 && !this.latched) {
-      this.latched = true
-      this.callbacks.onGesture(pose)
-    }
+    const rightTip = result.landmarks[right]?.[8]
+    this.callbacks.onRightPointer?.(
+      rightTip ? { x: 1 - rightTip.x, y: rightTip.y } : null,
+    )
+    const pose = rightTip
+      ? handPose(
+          result.worldLandmarks[right],
+          result.landmarks[right],
+          this.video.videoWidth / this.video.videoHeight,
+        )
+      : null
+    const command = this.rightHand.update(pose, now)
+    if (command) this.callbacks.onGesture(command)
   }
 
   private interrupt(message: string) {
@@ -214,9 +185,8 @@ export class HandCamera {
     this.video.srcObject = null
     this.detector?.close()
     this.detector = null
-    this.candidate = null
-    this.candidateSince = 0
-    this.latched = false
+    this.rightHand = new RightHandGestures()
     this.callbacks.onPointer(null)
+    this.callbacks.onRightPointer?.(null)
   }
 }

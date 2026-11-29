@@ -5,6 +5,15 @@ import {
   now,
   start as unlockAudio,
 } from 'tone'
+import {
+  SectionArrangement,
+  playFill,
+  playPattern,
+  playTransition,
+  stringIndex,
+  type GuitarPart,
+  type FillName,
+} from './guitar-arrangement'
 
 export type Quality = 'maj' | 'min' | 'dim' | '7' | 'm7' | 'maj7' | 'sus4'
 export type Chord = { root: number; quality: Quality }
@@ -16,6 +25,8 @@ export type BeatState = {
   chord: Chord
   section: Section
   fill: boolean
+  fillName: FillName | null
+  transition: Section | null
 }
 type StartOptions = {
   chord: Chord
@@ -80,8 +91,6 @@ const samples = [
   ['B4', 71],
 ] as const
 
-// Eight eighth notes in 4/4. Zero means the bass root, 1 is the high E string.
-const folkPicking = [0, 3, 2, 3, 1, 3, 2, 3] as const
 type Sample = { midi: number; buffer: AudioBuffer; offset: number }
 let sampleCache: Promise<Sample[]> | undefined
 
@@ -152,6 +161,26 @@ class Guitar {
     }
     source.start(time, sample.offset)
   }
+
+  strum(
+    pitches: number[],
+    up: boolean,
+    time: number,
+    velocity: number,
+    short = false,
+    spread = 0.009,
+  ) {
+    const count = up || short ? 3 : pitches.length
+    for (let i = 0; i < count; i++) {
+      const string = up ? pitches.length - 1 - i : pitches.length - count + i
+      this.pluck(
+        string,
+        pitches[string],
+        time + i * spread,
+        velocity * (1 - 0.045 * i),
+      )
+    }
+  }
 }
 
 // Tone's worker clock timestamps every eighth note. The UI receives a beat only
@@ -161,27 +190,58 @@ export class Accompaniment {
   private repeatId?: number
   private bus?: GainNode
   private guitar?: Guitar
+  private soloBus?: GainNode
+  private soloGuitar?: Guitar
+  private soloRequest = 0
   private volume = 0.78
   private bpm = 80
   private style: Style = 'fingerpick'
-  private section: Section = 'A'
+  private arrangement = new SectionArrangement('A')
   private chord: Chord = { root: 0, quality: 'maj' }
   private pitches = guitarVoicing(this.chord)
   private pendingChord?: Chord
-  private pendingSection?: Section
-  private pendingFill = false
-  private fill = false
+  private audibleChanges: { time: number; chord: Chord }[] = []
   private step = 0
 
   constructor(private onBeat: (state: BeatState) => void) {}
+
+  async prepareAudio() {
+    await unlockAudio()
+    await loadSamples(getContext().rawContext as AudioContext)
+  }
+
+  async strumOnce(idleChord: Chord) {
+    const request = ++this.soloRequest
+    await unlockAudio()
+    const ctx = getContext().rawContext as AudioContext
+    const bank = await loadSamples(ctx)
+    if (request !== this.soloRequest) return
+    if (!this.soloGuitar) {
+      this.soloBus = ctx.createGain()
+      this.soloBus.gain.value = this.volume
+      this.soloBus.connect(ctx.destination)
+      this.soloGuitar = new Guitar(ctx, this.soloBus, bank)
+    }
+    const time = getContext().immediate()
+    let chord = idleChord
+    if (this.repeatId !== undefined) {
+      for (const change of this.audibleChanges) {
+        if (change.time > time) break
+        chord = change.chord
+      }
+    }
+    this.soloGuitar.damp(time)
+    this.soloGuitar.strum(guitarVoicing(chord), false, time, 0.44)
+  }
 
   async start({ chord, bpm, style, section = 'A' }: StartOptions) {
     this.stop()
     const session = this.generation
     this.chord = chord
+    this.audibleChanges = [{ time: 0, chord }]
     this.pitches = guitarVoicing(chord)
     this.style = style
-    this.section = section
+    this.arrangement = new SectionArrangement(section)
     this.setBpm(bpm)
     await unlockAudio()
     const ctx = getContext().rawContext as AudioContext
@@ -202,6 +262,7 @@ export class Accompaniment {
 
   stop() {
     this.generation++
+    this.soloRequest++
     if (this.repeatId !== undefined) {
       const transport = getTransport()
       transport.stop(getContext().immediate())
@@ -218,10 +279,16 @@ export class Accompaniment {
       this.bus = undefined
       this.guitar = undefined
     }
+    if (this.soloBus) {
+      const time = getContext().immediate()
+      const bus = this.soloBus
+      this.soloGuitar?.damp(time)
+      window.setTimeout(() => bus.disconnect(), 80)
+      this.soloBus = undefined
+      this.soloGuitar = undefined
+    }
     this.pendingChord = undefined
-    this.pendingSection = undefined
-    this.pendingFill = false
-    this.fill = false
+    this.audibleChanges = []
     this.step = 0
   }
 
@@ -236,25 +303,28 @@ export class Accompaniment {
     this.volume = Math.min(1, Math.max(0, value))
     if (this.bus)
       this.bus.gain.setTargetAtTime(this.volume, getContext().immediate(), 0.01)
+    if (this.soloBus)
+      this.soloBus.gain.setTargetAtTime(
+        this.volume,
+        getContext().immediate(),
+        0.01,
+      )
   }
   queueChord(chord: Chord) {
     this.pendingChord = chord
   }
-  queueSection(section: Section) {
-    this.pendingSection = section
+  queueSection(section: Section): number | null {
+    return this.arrangement.queueSection(section)
   }
   queueFill() {
-    this.pendingFill = true
+    this.arrangement.queueFill()
   }
 
   private tick(time: number, session: number) {
     if (this.generation !== session || !this.guitar || !this.bus) return
     const slot = this.step % 8
-    if (slot === 0) {
-      this.section = this.pendingSection ?? this.section
-      this.pendingSection = undefined
-      this.fill = false
-    }
+    this.arrangement.advance(this.step)
+    const { section, fill, transition } = this.arrangement
     if (slot % 2 === 0) {
       const next = this.pendingChord
       if (
@@ -263,53 +333,66 @@ export class Accompaniment {
       ) {
         this.guitar.damp(time)
         this.chord = next
+        // Keep the sounding chord as well as future changes inside Tone's
+        // scheduling horizon. A free strum can happen between those times.
+        const audibleTime = getContext().immediate()
+        while (
+          this.audibleChanges.length > 1 &&
+          this.audibleChanges[1].time <= audibleTime
+        )
+          this.audibleChanges.shift()
+        this.audibleChanges.push({ time, chord: next })
+        this.soloGuitar?.damp(time)
         this.pitches = guitarVoicing(next)
       }
       this.pendingChord = undefined
-      if (slot === 6 && this.pendingFill) {
-        this.fill = true
-        this.pendingFill = false
-      }
       const state = {
         beat: slot / 2 + 1,
         bar: Math.floor(this.step / 8) + 1,
         chord: this.chord,
-        section: this.section,
-        fill: this.fill,
+        section,
+        fill: fill !== null,
+        fillName: fill,
+        transition,
       }
       getDraw().schedule(() => {
         if (this.generation === session) this.onBeat(state)
       }, time)
     }
     this.playGuitar(slot, time)
-    if (this.section === 'B') this.playRhythm(slot, time)
+    if (section === 'B') this.playRhythm(slot, time)
     this.step++
   }
 
   private playGuitar(slot: number, time: number) {
-    const pitches = this.pitches
-    const top = pitches.length - 1
-    const pick = (index: number, at: number, velocity: number) =>
-      this.guitar!.pluck(index, pitches[index], at, velocity)
-    if (this.fill) {
-      const finger = slot === 6 ? top - 2 : top
-      pick(finger, time, 0.61)
-      pick(slot === 6 ? top - 1 : top - 2, time + 15 / this.bpm, 0.47)
-      return
+    const guitar = this.guitar!
+    const eighth = 30 / this.bpm
+    const part: GuitarPart = {
+      pick: (finger, velocity, offset = 0) => {
+        const string = stringIndex(finger, this.pitches)
+        guitar.pluck(
+          string,
+          this.pitches[string],
+          time + offset * eighth,
+          velocity,
+        )
+      },
+      strum: (up, velocity, offset = 0, short = false) => {
+        guitar.strum(
+          this.pitches,
+          up,
+          time + offset * eighth,
+          velocity,
+          short,
+          Math.min(0.009, eighth / 16),
+        )
+      },
+      damp: (offset) => guitar.damp(time + offset * eighth),
     }
-    if (this.style === 'fingerpick') {
-      const string = folkPicking[slot]
-      const index = string === 0 ? 0 : pitches.length - string
-      pick(index, time, slot === 0 || slot === 4 ? 0.73 : 0.52)
-      return
-    }
-    // Down, down-up, up, down-up. Upstrokes catch the treble strings.
-    if (slot === 1 || slot === 4) return
-    const up = slot % 2 === 1
-    const count = up ? 3 : pitches.length
-    for (let i = 0; i < count; i++) {
-      pick(up ? top - i : i, time + i * 0.009, up ? 0.22 : 0.37 - i * 0.018)
-    }
+    const { section, fill, transition } = this.arrangement
+    if (transition) playTransition(transition, slot % 2, part)
+    else if (fill) playFill(fill, slot % 2, part)
+    else playPattern(this.style, section, slot, part)
   }
 
   private playRhythm(slot: number, time: number) {

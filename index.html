@@ -11,7 +11,13 @@
       <a class="brand" href="./"
         ><span class="brandmark" aria-hidden="true">♬</span> 弦晕
         <i>ChordHalo</i></a
-      ><button id="help" class="quiet">演奏指南 <kbd>?</kbd></button>
+      >
+      <div class="help-location">
+        <button id="help" class="quiet">演奏指南 <kbd>?</kbd></button>
+        <div id="help-tip" role="status" hidden>
+          随时点这里，或按 ? 查看指南。
+        </div>
+      </div>
     </header>
     <main>
       <div class="heading">
@@ -26,6 +32,7 @@
       <div class="workspace">
         <section class="stage" aria-label="和弦演奏区">
           <video id="camera-view" muted playsinline></video>
+          <canvas id="particles" aria-hidden="true"></canvas>
           <div class="stage-head">
             <span
               ><b class="lamp"></b><span id="stage-state">准备就绪</span></span
@@ -50,7 +57,7 @@
           <h2>伴奏设置</h2>
           <label for="style">吉他节奏型</label
           ><select id="style">
-            <option value="fingerpick">民谣分解 · 根3231323</option>
+            <option value="fingerpick">民谣分解</option>
             <option value="strum">轻快扫弦</option>
           </select>
           <div class="twocol">
@@ -91,9 +98,33 @@
         <span id="bar">4/4 拍</span
         ><button class="lyrics-btn" id="lyrics-btn">歌词与画面</button>
       </div>
+      <section class="performance-options" aria-label="演奏偏好">
+        <label class="switch-label"
+          ><input type="checkbox" id="palm-strum" checked />张掌扫弦</label
+        >
+        <label class="switch-label"
+          ><input
+            type="checkbox"
+            id="particles-enabled"
+            checked
+          />粒子特效</label
+        >
+        <div class="wheel-control">
+          <label for="transparency">色环透明度</label>
+          <input
+            type="range"
+            id="transparency"
+            min="0"
+            max="100"
+            step="1"
+            value="0"
+          />
+          <output id="transparency-value" for="transparency">0%</output>
+        </div>
+      </section>
       <p role="status" id="notice"></p>
     </main>
-    <dialog id="dialog">
+    <dialog id="dialog" aria-labelledby="dialog-title">
       <form method="dialog" class="dialog-head">
         <h2 id="dialog-title"></h2>
         <button aria-label="关闭">✕</button>
