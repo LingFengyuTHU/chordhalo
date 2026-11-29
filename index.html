@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102b25" />
+    <title>弦晕 ChordHalo · 弹唱台</title>
+  </head>
+  <body>
+    <header class="mast">
+      <a class="brand" href="./"
+        ><span class="brandmark" aria-hidden="true">♬</span> 弦晕
+        <i>ChordHalo</i></a
+      ><button id="help" class="quiet">演奏指南 <kbd>?</kbd></button>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <h1>弹唱台</h1>
+          <p>左手指向和弦，下一拍切换。</p>
+        </div>
+        <button id="camera" class="camera-btn">
+          <span aria-hidden="true">◎</span> 开启摄像头
+        </button>
+      </div>
+      <div class="workspace">
+        <section class="stage" aria-label="和弦演奏区">
+          <video id="camera-view" muted playsinline></video>
+          <div class="stage-head">
+            <span
+              ><b class="lamp"></b><span id="stage-state">准备就绪</span></span
+            ><span id="stage-key">C 大调</span>
+          </div>
+          <div id="wheel-wrap">
+            <svg id="wheel" viewBox="0 0 400 400" aria-label="和弦环"></svg>
+          </div>
+          <div class="stage-read">
+            <small>当前和弦</small><strong id="current">C</strong
+            ><span id="current-name">I · 主和弦</span>
+            <div class="pending" id="pending">等待开始</div>
+          </div>
+          <div id="lyrics-line" hidden></div>
+          <div id="finger" hidden></div>
+          <div class="stage-foot">
+            <span id="input-state">键盘 / 鼠标</span
+            ><button id="edit" class="glass">编辑和弦环</button>
+          </div>
+        </section>
+        <aside>
+          <h2>伴奏设置</h2>
+          <label for="style">吉他节奏型</label
+          ><select id="style">
+            <option value="fingerpick">民谣分解 · 根3231323</option>
+            <option value="strum">轻快扫弦</option>
+          </select>
+          <div class="twocol">
+            <div>
+              <label for="key">主音</label
+              ><select id="key"></select>
+            </div>
+            <div>
+              <label for="mode">调式</label
+              ><select id="mode">
+                <option value="major">大调</option>
+                <option value="minor">自然小调</option>
+              </select>
+            </div>
+          </div>
+          <div class="range-head">
+            <label for="bpm">速度</label><output id="speed">80 BPM</output>
+          </div>
+          <input type="range" id="bpm" min="45" max="180" value="80" />
+          <div class="range-head">
+            <label for="volume">伴奏音量</label><output id="vol">70%</output>
+          </div>
+          <input type="range" id="volume" min="0" max="100" value="70" />
+          <hr />
+          <label>编配段落</label>
+          <div class="section-buttons">
+            <button data-section="A">A 主歌</button
+            ><button data-section="B">B 副歌</button>
+          </div>
+          <button id="fill" class="fill">♫　短加花 <kbd>F</kbd></button>
+        </aside>
+      </div>
+      <div class="transport">
+        <button id="play" class="play">▶　开始伴奏</button>
+        <div class="beat-group" aria-label="拍点">
+          <i></i><i></i><i></i><i></i>
+        </div>
+        <span id="bar">4/4 拍</span
+        ><button class="lyrics-btn" id="lyrics-btn">歌词与画面</button>
+      </div>
+      <p role="status" id="notice"></p>
+    </main>
+    <dialog id="dialog">
+      <form method="dialog" class="dialog-head">
+        <h2 id="dialog-title"></h2>
+        <button aria-label="关闭">✕</button>
+      </form>
+      <div id="dialog-body"></div>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
