@@ -25,7 +25,7 @@ export function playPattern(
   slot: number,
   part: GuitarPart,
 ) {
-  const { pick, strum, damp } = part
+  const { pick, strum } = part
   if (style === 'fingerpick') {
     if (section === 'A') {
       pick(folkPicking[slot], slot === 0 || slot === 4 ? 0.73 : 0.52)
@@ -42,13 +42,11 @@ export function playPattern(
     if (slot !== 1 && slot !== 4) strum(slot % 2 === 1, slot % 2 ? 0.23 : 0.36)
     return
   }
-  // Accent the bass on 1 and 3. Short backbeats and sixteenth-note
-  // upstrokes on 2& / 4& contrast with the open A strumming pattern.
+  // Keep bass strings ringing underneath the treble brushes on 2& and 4&.
+  // Each new stroke naturally replaces only the strings it touches.
   if (slot === 0 || slot === 4) strum(false, 0.43)
-  else if (slot === 2 || slot === 6) {
-    strum(false, 0.34)
-    damp(0.7)
-  } else if (slot === 3 || slot === 7) {
+  else if (slot === 2 || slot === 6) strum(false, 0.34)
+  else if (slot === 3 || slot === 7) {
     strum(false, 0.28, 0, true)
     strum(true, 0.24, 0.5)
   } else strum(true, 0.2)

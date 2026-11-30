@@ -14,7 +14,7 @@ import {
   type Slot,
 } from './palette'
 import { drawWheel } from './wheel'
-import { parseLyrics } from './lyrics'
+import { SongLyrics, type PerformanceMode } from './song-lyrics'
 import { StageParticles } from './particles'
 
 function el<T extends Element = HTMLElement>(id: string) {
@@ -31,7 +31,7 @@ const input = (id: string) => el<HTMLInputElement>(id)
 const button = (id: string) => el<HTMLButtonElement>(id)
 const effects = new StageParticles(el<HTMLCanvasElement>('particles'))
 const preferences = {
-  palmStrum: true,
+  mode: 'auto' as PerformanceMode,
   particles: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   transparency: 0,
 }
@@ -39,8 +39,7 @@ try {
   const saved = JSON.parse(
     localStorage.getItem('chordhalo.performance') || '{}',
   )
-  if (typeof saved?.palmStrum === 'boolean')
-    preferences.palmStrum = saved.palmStrum
+  if (saved?.mode === 'manual') preferences.mode = 'manual'
   if (typeof saved?.particles === 'boolean')
     preferences.particles = saved.particles
   if (
@@ -53,7 +52,8 @@ try {
   /* Performance preferences are optional. */
 }
 function showPreferences() {
-  input('palm-strum').checked = preferences.palmStrum
+  select('performance-mode').value = preferences.mode
+  document.body.dataset.performance = preferences.mode
   input('particles-enabled').checked = preferences.particles
   input('transparency').value = String(preferences.transparency)
   el('transparency-value').textContent = preferences.transparency + '%'
@@ -80,11 +80,6 @@ input('particles-enabled').onchange = () => {
   showPreferences()
   savePreferences()
 }
-input('palm-strum').onchange = () => {
-  preferences.palmStrum = input('palm-strum').checked
-  if (preferences.palmStrum && cameraActive) primeStrum()
-  savePreferences()
-}
 showPreferences()
 const palette = loadPalette()
 const chords = () =>
@@ -102,11 +97,10 @@ let sectionBar: number | null = null
 let phrase = ''
 let camera: HandCamera | undefined,
   cameraActive = false
-let startTime = 0,
-  elapsed = 0,
-  lyricText = '',
-  lyrics = parseLyrics(''),
-  lyricIndex = 0
+const songLyrics = new SongLyrics()
+songLyrics.setMode(preferences.mode)
+let lyricText = ''
+let firstBeat = true
 const notice = (text: string) => {
   el('notice').textContent = text
 }
@@ -131,7 +125,10 @@ const music = new Accompaniment((s) => {
       ? `加花 · ${s.fillName}`
       : ''
   if (s.fill) fillQueued = false
-  if (!startTime) startTime = performance.now()
+  if (firstBeat) {
+    firstBeat = false
+    songLyrics.setTransport(performance.now())
+  }
   el('bar').textContent = `第 ${s.bar} 小节 · ${s.beat}/4`
   document
     .querySelectorAll('.beat-group i')
@@ -150,7 +147,9 @@ function refresh() {
     queued === null
       ? running
         ? phrase || section + ' 段演奏中'
-        : '等待开始'
+        : preferences.mode === 'manual'
+          ? '张掌扫弦'
+          : '等待开始'
       : '下一拍 · ' + chordLabel(chords()[queued])
   el('stage-key').textContent =
     notes[palette.key] + (palette.mode === 'major' ? ' 大调' : ' 小调')
@@ -184,11 +183,19 @@ function refresh() {
   for (const id of ['key', 'mode', 'edit'])
     (el(id) as HTMLButtonElement).disabled = running || loading
   button('play').disabled = loading
-  button('play').textContent = loading
-    ? '加载音源…'
-    : running
-      ? '■　停止伴奏'
-      : '▶　开始伴奏'
+  select('performance-mode').disabled = loading
+  el('mode-hint').textContent =
+    preferences.mode === 'manual'
+      ? '左手选和弦，右手收拢再张开扫弦。'
+      : '左手指向和弦，下一拍切换。'
+  button('play').textContent =
+    preferences.mode === 'manual'
+      ? '♫　扫弦一次'
+      : loading
+        ? '加载音源…'
+        : running
+          ? '■　停止伴奏'
+          : '▶　开始伴奏'
 }
 function save() {
   try {
@@ -211,7 +218,7 @@ function choose(i: number) {
   } else active = i
   refresh()
 }
-function effectAt(action: 'fill' | 'section' | 'strum', point?: Point | null) {
+function effectAt(action: 'fill' | 'section' | 'palm', point?: Point | null) {
   if (!preferences.particles) return
   effects.burst(
     action,
@@ -219,7 +226,7 @@ function effectAt(action: 'fill' | 'section' | 'strum', point?: Point | null) {
   )
 }
 function chooseSection(s: Section, point?: Point | null) {
-  if (loading) return
+  if (preferences.mode !== 'auto' || loading) return
   if (s !== (queuedSection ?? section)) effectAt('section', point)
   if (running) {
     sectionBar = music.queueSection(s)
@@ -227,38 +234,64 @@ function chooseSection(s: Section, point?: Point | null) {
   } else section = s
   refresh()
 }
-function fill(point?: Point | null) {
-  if (running && !fillQueued) {
+function fill(fromPalm = false) {
+  if (preferences.mode === 'auto' && running && !fillQueued) {
     music.queueFill()
     fillQueued = true
-    effectAt('fill', point)
+    if (!fromPalm) effectAt('fill')
     refresh()
   }
 }
+function stopPlayback() {
+  music.stop()
+  running = false
+  queued = null
+  queuedSection = null
+  sectionBar = null
+  phrase = ''
+  fillQueued = false
+  firstBeat = true
+  songLyrics.setTransport(null)
+  el('bar').textContent = '4/4 拍'
+  document
+    .querySelectorAll('.beat-group i')
+    .forEach((b) => b.classList.remove('active'))
+  refresh()
+}
+async function strum() {
+  music.setVolume(+input('volume').value / 100)
+  try {
+    await music.strumOnce(chords()[active])
+  } catch {
+    notice('扫弦音源未就绪，请再试一次。')
+  }
+}
+select('performance-mode').onchange = () => {
+  stopPlayback()
+  preferences.mode = select('performance-mode').value as PerformanceMode
+  songLyrics.setMode(preferences.mode)
+  camera?.resetRightHand()
+  effects.clear()
+  if (preferences.mode === 'manual' && cameraActive) primeStrum()
+  showPreferences()
+  savePreferences()
+  refresh()
+}
 async function play() {
   if (loading) return
+  if (preferences.mode === 'manual') {
+    effectAt('palm')
+    await strum()
+    return
+  }
   if (running) {
-    music.stop()
-    running = false
-    startTime = 0
-    elapsed = 0
-    queued = null
-    queuedSection = null
-    sectionBar = null
-    phrase = ''
-    fillQueued = false
-    el('bar').textContent = '4/4 拍'
-    document
-      .querySelectorAll('.beat-group i')
-      .forEach((b) => b.classList.remove('active'))
-    refresh()
+    stopPlayback()
     return
   }
   loading = true
   refresh()
   notice('')
-  lyricIndex = 0
-  startTime = 0
+  firstBeat = true
   try {
     music.setVolume(+input('volume').value / 100)
     await music.start({
@@ -274,7 +307,6 @@ async function play() {
   } finally {
     loading = false
     refresh()
-    showLyrics()
   }
 }
 select('key').innerHTML = notes
@@ -395,6 +427,7 @@ function cameraOff() {
   pointer(null)
   updateTrail('right', null)
   effects.clear()
+  songLyrics.clearPoint()
   button('camera').textContent = '◎ 开启摄像头'
   el('input-state').textContent = '键盘 / 鼠标'
 }
@@ -413,25 +446,32 @@ button('camera').onclick = async () => {
   b.disabled = true
   b.textContent = '正在开启…'
   notice('')
-  if (preferences.palmStrum) primeStrum()
+  if (preferences.mode === 'manual') primeStrum()
   try {
     const { HandCamera } = await import('./hands')
     camera = new HandCamera(video, {
       onPointer: pointer,
-      onRightPointer: (p) => updateTrail('right', stagePoint(p)),
-      onGesture: (action) => {
+      onRightPointer: (p, pointing) => {
+        if (dialog.open) return true
+        const pos = stagePoint(p)
+        updateTrail('right', pos)
+        const rect = stage.getBoundingClientRect()
+        return songLyrics.point(
+          pos && { x: rect.left + pos.x, y: rect.top + pos.y },
+          pointing,
+        )
+      },
+      onGesture: (gesture) => {
         if (dialog.open || loading) return
-        if (action === 'fill') fill(rightPoint)
-        else if (action === 'section')
+        if (gesture === 'palm') {
+          effectAt('palm', rightPoint)
+          if (preferences.mode === 'manual') void strum()
+          else fill(true)
+        } else if (gesture === 'v' && preferences.mode === 'auto') {
           chooseSection(
             (queuedSection ?? section) === 'A' ? 'B' : 'A',
             rightPoint,
           )
-        else if (preferences.palmStrum) {
-          effectAt('strum', rightPoint)
-          void music
-            .strumOnce(chords()[active])
-            .catch(() => notice('扫弦音源未就绪，请点击「开始伴奏」重试。'))
         }
       },
       onError: (message) => {
@@ -455,6 +495,11 @@ button('camera').onclick = async () => {
   }
 }
 let tipTimer = 0
+button('dismiss-tip').onclick = () => {
+  clearTimeout(tipTimer)
+  el('help-tip').hidden = true
+  button('help').focus()
+}
 function openDialog(title: string) {
   el('help-tip').hidden = true
   clearTimeout(tipTimer)
@@ -467,10 +512,9 @@ function openDialog(title: string) {
 button('help').onclick = () => {
   openDialog('演奏指南')
   body.innerHTML = `<dl class="guide-list">
-    <dt>准备弹唱</dt><dd>选好调、速度和吉他节奏型，点「开始伴奏」。需要手势控制时，开启摄像头并让双手分别出现在镜像画面两侧。</dd>
-    <dt>左手选和弦</dt><dd>用食指指向扇区，稍停后在下一拍换和弦。放下手，伴奏会继续。也可点选扇区，或按数字键 1–9。</dd>
-    <dt>右手演奏</dt><dd><b>V</b> 预约 A/B 切换，经专属过门进入目标段。<b>OK</b> 预约随机加花，拇指与食指成圈，其余手指舒展。<b>收手再张掌</b> 立即扫一次当前和弦。保持姿势只触发一次。</dd>
-    <dt>演奏控制</dt><dd>空格启停，A / B 选段，F 加花。在播放栏下方可开关张掌扫弦、粒子和调整色环透明度。导入纯文本歌词后用 ↑ ↓ 翻行，LRC 按时间显示。</dd>
+    <dt>自动伴奏</dt><dd>选好调、速度和节奏型后点击「开始伴奏」。左手食指停在色环上，下一拍换和弦。右手比 V 预约切段，收拢再张掌预约一次随机加花。</dd>
+    <dt>手动扫弦</dt><dd>左手选中的和弦立即生效。右手每收拢再张开一次，就扫一次弦。也可以点击「扫弦一次」，或用数字键选和弦、空格扫弦。</dd>
+    <dt>歌词</dt><dd>从「歌词与画面」导入歌词。自由选区左上角可拖动，右下角可缩放。手动扫弦时点「开始滚词」，用右侧滑块调速。自动伴奏可选择「手动翻行」，用右手食指指向画面右侧窄条的上半或下半，每次一行。</dd>
     </dl><button id="guide-enter" class="primary guide-enter">回到弹唱台</button>`
   button('guide-enter').onclick = () => dialog.close()
 }
@@ -542,34 +586,6 @@ button('edit').onclick = () => {
   }
   render()
 }
-function showLyrics() {
-  const box = el('lyrics-line')
-  let line = lyrics.lines[lyricIndex]?.text || ''
-  if (lyrics.timed) {
-    line = ''
-    for (const entry of lyrics.lines) {
-      if (entry.time > elapsed) break
-      line = entry.text
-    }
-  }
-  box.textContent = line
-  box.hidden = !line
-}
-function moveLyric(delta: number) {
-  if (!lyrics.timed) {
-    lyricIndex = Math.max(
-      0,
-      Math.min(lyrics.lines.length - 1, lyricIndex + delta),
-    )
-    showLyrics()
-  }
-}
-setInterval(() => {
-  if (running && startTime && lyrics.timed) {
-    elapsed = (performance.now() - startTime) / 1000
-    showLyrics()
-  }
-}, 100)
 button('lyrics-btn').onclick = () => {
   openDialog('歌词与画面')
   body.innerHTML =
@@ -588,10 +604,8 @@ button('lyrics-btn').onclick = () => {
   }
   button('lyrics-apply').onclick = () => {
     lyricText = area.value
-    lyrics = parseLyrics(lyricText)
-    lyricIndex = 0
+    songLyrics.setText(lyricText)
     video.style.filter = select('filter').value
-    showLyrics()
     dialog.close()
   }
 }
@@ -614,22 +628,13 @@ document.addEventListener('keydown', (e) => {
   else if (e.key.toLowerCase() === 'f') fill()
   else if (e.key === '?') button('help').click()
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    if (lyrics.lines.length) {
-      e.preventDefault()
-      moveLyric(e.key === 'ArrowDown' ? 1 : -1)
-    }
+    if (songLyrics.move(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault()
   }
 })
 window.addEventListener('pagehide', () => {
   cameraOff()
-  music.stop()
-  running = false
-  queued = null
-  queuedSection = null
-  sectionBar = null
-  fillQueued = false
-  phrase = ''
-  refresh()
+  stopPlayback()
+  songLyrics.setMode(preferences.mode)
 })
 redraw()
 button('help').click()

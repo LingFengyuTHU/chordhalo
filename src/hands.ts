@@ -21,7 +21,7 @@ export interface HandPoint {
 
 interface CameraCallbacks {
   onPointer(point: HandPoint | null): void
-  onRightPointer?(point: HandPoint | null): void
+  onRightPointer?(point: HandPoint | null, pointing: boolean): boolean | void
   onGesture(action: HandGesture): void
   onError(message: string): void
 }
@@ -154,9 +154,19 @@ export class HandCamera {
     )
 
     const rightTip = result.landmarks[right]?.[8]
-    this.callbacks.onRightPointer?.(
+    const rightHand = result.worldLandmarks[right]
+    const pointingRight =
+      !!rightHand &&
+      extended(rightHand, 8) &&
+      [12, 16, 20].every((tip) => !extended(rightHand, tip))
+    const inLyricRail = this.callbacks.onRightPointer?.(
       rightTip ? { x: 1 - rightTip.x, y: rightTip.y } : null,
+      pointingRight,
     )
+    if (inLyricRail) {
+      this.rightHand.update(null, now)
+      return
+    }
     const pose = rightTip
       ? handPose(
           result.worldLandmarks[right],
@@ -173,6 +183,10 @@ export class HandCamera {
     this.callbacks.onError(message)
   }
 
+  resetRightHand() {
+    this.rightHand = new RightHandGestures()
+  }
+
   stop(): void {
     ++this.generation
     cancelAnimationFrame(this.frame)
@@ -187,6 +201,6 @@ export class HandCamera {
     this.detector = null
     this.rightHand = new RightHandGestures()
     this.callbacks.onPointer(null)
-    this.callbacks.onRightPointer?.(null)
+    this.callbacks.onRightPointer?.(null, false)
   }
 }

@@ -16,6 +16,9 @@
         <button id="help" class="quiet">演奏指南 <kbd>?</kbd></button>
         <div id="help-tip" role="status" hidden>
           随时点这里，或按 ? 查看指南。
+          <button type="button" id="dismiss-tip" aria-label="关闭指南提示">
+            ×
+          </button>
         </div>
       </div>
     </header>
@@ -23,7 +26,7 @@
       <div class="heading">
         <div>
           <h1>弹唱台</h1>
-          <p>左手指向和弦，下一拍切换。</p>
+          <p id="mode-hint">左手指向和弦，下一拍切换。</p>
         </div>
         <button id="camera" class="camera-btn">
           <span aria-hidden="true">◎</span> 开启摄像头
@@ -47,6 +50,14 @@
             <div class="pending" id="pending">等待开始</div>
           </div>
           <div id="lyrics-line" hidden></div>
+          <div id="lyric-rail" aria-label="歌词翻行区" hidden>
+            <button type="button" data-line="-1" aria-label="上一行歌词">
+              ▲
+            </button>
+            <button type="button" data-line="1" aria-label="下一行歌词">
+              ▼
+            </button>
+          </div>
           <div id="finger" hidden></div>
           <div class="stage-foot">
             <span id="input-state">键盘 / 鼠标</span
@@ -55,11 +66,18 @@
         </section>
         <aside>
           <h2>伴奏设置</h2>
-          <label for="style">吉他节奏型</label
-          ><select id="style">
-            <option value="fingerpick">民谣分解</option>
-            <option value="strum">轻快扫弦</option>
+          <label for="performance-mode">演奏模式</label>
+          <select id="performance-mode">
+            <option value="auto">自动伴奏</option>
+            <option value="manual">手动扫弦</option>
           </select>
+          <div class="auto-setting">
+            <label for="style">吉他节奏型</label
+            ><select id="style">
+              <option value="fingerpick">民谣分解</option>
+              <option value="strum">轻快扫弦</option>
+            </select>
+          </div>
           <div class="twocol">
             <div>
               <label for="key">主音</label
@@ -73,21 +91,63 @@
               </select>
             </div>
           </div>
-          <div class="range-head">
+          <div class="range-head auto-setting">
             <label for="bpm">速度</label><output id="speed">80 BPM</output>
           </div>
-          <input type="range" id="bpm" min="45" max="180" value="80" />
+          <input
+            class="auto-setting"
+            type="range"
+            id="bpm"
+            min="45"
+            max="180"
+            value="80"
+          />
           <div class="range-head">
             <label for="volume">伴奏音量</label><output id="vol">70%</output>
           </div>
           <input type="range" id="volume" min="0" max="100" value="70" />
-          <hr />
-          <label>编配段落</label>
-          <div class="section-buttons">
-            <button data-section="A">A 主歌</button
-            ><button data-section="B">B 副歌</button>
+          <div class="auto-setting">
+            <hr />
+            <label>编配段落</label>
+            <div class="section-buttons">
+              <button data-section="A">A 主歌</button
+              ><button data-section="B">B 副歌</button>
+            </div>
+            <button id="fill" class="fill">♫　短加花 <kbd>F</kbd></button>
           </div>
-          <button id="fill" class="fill">♫　短加花 <kbd>F</kbd></button>
+          <section id="lyric-tools" hidden>
+            <hr />
+            <h2>歌词</h2>
+            <div class="twocol">
+              <div>
+                <label for="lyric-layout">显示位置</label
+                ><select id="lyric-layout">
+                  <option value="free">自由选区</option>
+                  <option value="single">固定单行</option>
+                </select>
+              </div>
+              <div id="scroll-select-wrap">
+                <label for="lyric-scroll">滚动方式</label
+                ><select id="lyric-scroll">
+                  <option value="auto">自动滚动</option>
+                  <option value="hand">手动翻行</option>
+                  <option value="timed" id="lrc-option">LRC 时间轴</option>
+                </select>
+              </div>
+            </div>
+            <div id="speed-wrap">
+              <div class="range-head">
+                <label for="lyric-rate">滚词速度</label
+                ><output id="lyric-rate-value" for="lyric-rate"
+                  >15 行/分</output
+                >
+              </div>
+              <input id="lyric-rate" type="range" min="4" max="60" value="15" />
+            </div>
+            <button id="scroll-toggle" class="fill" type="button" hidden>
+              开始滚词
+            </button>
+          </section>
         </aside>
       </div>
       <div class="transport">
@@ -99,9 +159,6 @@
         ><button class="lyrics-btn" id="lyrics-btn">歌词与画面</button>
       </div>
       <section class="performance-options" aria-label="演奏偏好">
-        <label class="switch-label"
-          ><input type="checkbox" id="palm-strum" checked />张掌扫弦</label
-        >
         <label class="switch-label"
           ><input
             type="checkbox"

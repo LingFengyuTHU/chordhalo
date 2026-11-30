@@ -1,4 +1,4 @@
-export type HandGesture = 'section' | 'fill' | 'strum'
+export type HandGesture = 'v' | 'ok' | 'palm'
 type HandPose = 'v' | 'ok' | 'open' | 'gathered' | 'neutral'
 interface Point3D {
   x: number
@@ -55,7 +55,7 @@ export function handPose(
   )
     return 'v'
   if (index && outerFingers === 3) return 'open'
-  if (Number(index) + outerFingers <= 1) return 'gathered'
+  if (!index && outerFingers <= 1) return 'gathered'
   return 'neutral'
 }
 
@@ -84,14 +84,14 @@ export class RightHandGestures {
     }
     if (pose === 'open' && held >= 45 && now <= this.openDeadline) {
       this.openDeadline = -Infinity
-      this.lastCommand = 'strum'
-      return 'strum'
+      this.lastCommand = 'palm'
+      return 'palm'
     }
     if ((pose === 'open' || pose === 'neutral') && held >= 160)
       this.lastCommand = null
     if (held >= 150 && (pose === 'ok' || pose === 'v')) {
       this.openDeadline = -Infinity
-      const command = pose === 'ok' ? 'fill' : 'section'
+      const command = pose === 'ok' ? 'ok' : 'v'
       if (command !== this.lastCommand) {
         this.lastCommand = command
         return command

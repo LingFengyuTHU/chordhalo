@@ -1,5 +1,5 @@
 type Hand = 'left' | 'right'
-type Action = 'fill' | 'section' | 'strum'
+type Action = 'fill' | 'section' | 'palm'
 type Point = { x: number; y: number }
 
 type Spark = Point & {
@@ -10,17 +10,36 @@ type Spark = Point & {
   gravity: number
   color: string
   radius: number
-  mark: 'dot' | 'streak' | 'string'
+  mark: 'dot' | 'streak' | 'ring'
 }
 
 // A small Canvas adaptation of gesture-fireworks' distance-spaced trails,
 // bounded particle population and gravity-driven radial bursts.
 // https://github.com/LingFengyuTHU/gesture-fireworks/tree/9072bde/src/js/systems
-const limit = 144
+const limit = 200
 const tau = 2 * Math.PI
-const gold = '#ffdb90'
-const mint = '#b4f3ca'
-const blue = '#bae8ff'
+const gold = '#ffbc58'
+const mint = '#76ffbf'
+const blue = '#80dfff'
+
+// Bake a white-hot core and a soft colored halo once per color. Every spark
+// reuses one texture, including on high-DPI displays.
+function glowSprite(color: string) {
+  const sprite = document.createElement('canvas')
+  sprite.width = sprite.height = 64
+  const ctx = sprite.getContext('2d')
+  if (!ctx) return sprite
+  const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gradient.addColorStop(0, '#ffffff')
+  gradient.addColorStop(0.12, '#fffff5')
+  gradient.addColorStop(0.24, color + 'ef')
+  gradient.addColorStop(0.48, color + '65')
+  gradient.addColorStop(0.73, color + '23')
+  gradient.addColorStop(1, color + '00')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 64, 64)
+  return sprite
+}
 
 export class StageParticles {
   private enabled = true
@@ -28,11 +47,14 @@ export class StageParticles {
   private previous: Record<Hand, Point | null> = { left: null, right: null }
   private frame: number | null = null
   private readonly context: CanvasRenderingContext2D | null
+  private readonly sprites = new Map<string, HTMLCanvasElement>()
   private readonly observer: ResizeObserver
+  private readonly canvas: HTMLCanvasElement
   private width = 0
   private height = 0
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas
     this.context = canvas.getContext('2d')
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(canvas)
@@ -41,11 +63,22 @@ export class StageParticles {
   }
 
   private resize() {
-    this.width = this.canvas.clientWidth
-    this.height = this.canvas.clientHeight
+    const width = this.canvas.clientWidth
+    const height = this.canvas.clientHeight
     const ratio = Math.min(window.devicePixelRatio || 1, 2)
-    this.canvas.width = Math.round(this.width * ratio)
-    this.canvas.height = Math.round(this.height * ratio)
+    const pixelsWide = Math.round(width * ratio)
+    const pixelsHigh = Math.round(height * ratio)
+    if (
+      width === this.width &&
+      height === this.height &&
+      pixelsWide === this.canvas.width &&
+      pixelsHigh === this.canvas.height
+    )
+      return
+    this.width = width
+    this.height = height
+    this.canvas.width = pixelsWide
+    this.canvas.height = pixelsHigh
     this.context?.setTransform(ratio, 0, 0, ratio, 0, 0)
     this.clear()
   }
@@ -85,12 +118,12 @@ export class StageParticles {
         x: from.x + ((point.x - from.x) * i) / count,
         y: from.y + ((point.y - from.y) * i) / count,
         vx: 0,
-        vy: -7,
+        vy: -12,
         gravity: 0,
         born,
-        life: 0.32,
+        life: 0.46,
         color: hand === 'left' ? mint : gold,
-        radius: 1.8,
+        radius: 3,
         mark: 'dot',
       })
     }
@@ -100,42 +133,58 @@ export class StageParticles {
   burst(action: Action, point: Point) {
     if (!this.enabled || !this.context || document.hidden) return
     const born = performance.now()
-    if (action === 'strum') {
-      // Six staggered strokes spread like the strings under a downstroke.
-      for (let i = 0; i < 6; i++) {
-        this.emit({
-          x: point.x - 14 + i * 4,
-          y: point.y - 7 + i * 3,
-          vx: 32 + i * 6,
-          vy: 34 + i * 2,
-          gravity: 8,
-          born: born + i * 9,
-          life: 0.46,
-          color: mint,
-          radius: 2,
-          mark: 'string',
-        })
-      }
-    } else {
-      // OK opens a little gold crown. The V rises in two blue sprays.
-      for (let i = 0; i < 18; i++) {
-        const angle =
-          action === 'fill'
-            ? (tau * (i + Math.random() * 0.45)) / 18
-            : -Math.PI / 2 + (i % 2 ? 1 : -1) * (0.35 + Math.random() * 0.38)
-        const speed = 30 + Math.random() * 57
-        this.emit({
-          ...point,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          gravity: action === 'fill' ? 48 : 12,
-          born,
-          life: 0.45 + Math.random() * 0.23,
-          color: action === 'fill' ? gold : blue,
-          radius: 1 + Math.random() * 0.6,
-          mark: 'streak',
-        })
-      }
+    const palm = action === 'palm'
+    const rise = action === 'section'
+    const color = palm ? mint : rise ? blue : gold
+    const reach = Math.min(
+      235,
+      Math.max(110, Math.min(this.width, this.height) * 0.48),
+    )
+    const count = palm ? 46 : 32
+
+    // The palm opens a two-layer bloom. Fills use gold and section changes
+    // use two rising blue sprays. Spread is in CSS pixels.
+    for (let i = 0; i < count; i++) {
+      const angle = rise
+        ? -Math.PI / 2 + (i % 2 ? 1 : -1) * (0.32 + Math.random() * 0.4)
+        : (tau * (i + Math.random() * 0.55)) / count
+      const inner = i % 3 === 0
+      const speed = reach * (0.8 + Math.random() * 0.45) * (inner ? 0.55 : 1)
+      this.emit({
+        ...point,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        gravity: rise ? 16 : 56,
+        born: born + (inner && palm ? 55 : 0),
+        life: 0.65 + Math.random() * 0.28,
+        color: palm && inner ? gold : color,
+        radius: inner ? 2.5 : 3.1,
+        mark: 'streak',
+      })
+    }
+    this.emit({
+      ...point,
+      vx: 0,
+      vy: 0,
+      gravity: 0,
+      born,
+      life: 0.25,
+      radius: palm ? 14 : 9,
+      color,
+      mark: 'dot',
+    })
+    if (palm) {
+      this.emit({
+        ...point,
+        vx: 0,
+        vy: 0,
+        gravity: 0,
+        born,
+        life: 0.48,
+        radius: reach * 0.44,
+        color,
+        mark: 'ring',
+      })
     }
     this.schedule()
   }
@@ -154,6 +203,7 @@ export class StageParticles {
     const ctx = this.context
     if (!ctx) return
     ctx.clearRect(0, 0, this.width, this.height)
+    ctx.globalCompositeOperation = 'lighter'
     this.sparks = this.sparks.filter((s) => time - s.born < s.life * 1000)
     for (const s of this.sparks) {
       const t = (time - s.born) / 1000
@@ -161,23 +211,35 @@ export class StageParticles {
       const fade = 1 - t / s.life
       const x = s.x + s.vx * t
       const y = s.y + s.vy * t + (s.gravity * t * t) / 2
-      ctx.globalAlpha = (s.mark === 'dot' ? 0.55 : 0.85) * fade
-      ctx.beginPath()
-      if (s.mark === 'dot') {
-        ctx.fillStyle = s.color
-        ctx.arc(x, y, s.radius * (0.5 + 0.5 * fade), 0, tau)
-        ctx.fill()
-      } else {
+      ctx.globalAlpha = fade
+      if (s.mark === 'ring') {
+        ctx.beginPath()
+        ctx.arc(x, y, 6 + s.radius * (1 - fade * fade), 0, tau)
+        ctx.strokeStyle = s.color
+        ctx.lineWidth = 1.7 * fade + 0.4
+        ctx.stroke()
+        continue
+      }
+      if (s.mark === 'streak') {
+        ctx.beginPath()
         ctx.lineWidth = s.radius * fade + 0.5
         ctx.lineCap = 'round'
         ctx.strokeStyle = s.color
         ctx.moveTo(x, y)
-        if (s.mark === 'string') ctx.lineTo(x + 19 * fade, y - 14 * fade)
-        else ctx.lineTo(x - s.vx * 0.045, y - (s.vy + s.gravity * t) * 0.045)
+        const tail = Math.min(t, 0.075)
+        ctx.lineTo(x - s.vx * tail, y - (s.vy + s.gravity * t) * tail)
         ctx.stroke()
       }
+      let sprite = this.sprites.get(s.color)
+      if (!sprite) {
+        sprite = glowSprite(s.color)
+        this.sprites.set(s.color, sprite)
+      }
+      const halo = s.radius * (2.3 + 2.6 * fade)
+      ctx.drawImage(sprite, x - halo, y - halo, halo * 2, halo * 2)
     }
     ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
     if (this.sparks.length) this.schedule()
   }
 

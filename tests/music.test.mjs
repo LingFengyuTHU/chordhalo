@@ -64,6 +64,26 @@ test('both dedicated pickups play before the destination downbeat', () => {
   assert.equal(arr.transition, null)
 })
 
+test('B strumming carries the backbeat chord through 2–3 and 4–1', () => {
+  const events = score(9, (slot, part) =>
+    playPattern('strum', 'B', slot % 8, part),
+  )
+  for (const backbeat of [2, 6]) {
+    const throughDownbeat = events.filter(
+      ([time]) => time >= backbeat && time <= backbeat + 2,
+    )
+    assert.deepEqual(
+      throughDownbeat.map(([time, kind, up]) => [time - backbeat, kind, up]),
+      [
+        [0, 'strum', false],
+        [1, 'strum', false],
+        [1.5, 'strum', true],
+        [2, 'strum', false],
+      ],
+    )
+  }
+})
+
 test('late section requests wait for a full pickup; conflicting manual fill survives', () => {
   const arr = new SectionArrangement('A')
   arr.advance(6)

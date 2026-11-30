@@ -1,0 +1,214 @@
+import { parseLyrics } from './lyrics'
+import { LyricDisplay } from './lyric-display'
+
+export type PerformanceMode = 'auto' | 'manual'
+type Scroll = 'auto' | 'hand' | 'timed'
+type Direction = -1 | 1
+
+export class SongLyrics {
+  private song = parseLyrics('')
+  private index = 0
+  private mode: PerformanceMode = 'auto'
+  private transportStart: number | null = null
+  private scrolling = false
+  private timer = 0
+  private lastTick = 0
+  private fraction = 0
+  private linesPerMinute = 15
+  private readonly display = new LyricDisplay(
+    document.getElementById('lyrics-line')!,
+  )
+  private readonly tools = document.getElementById('lyric-tools')!
+  private readonly rail = document.getElementById('lyric-rail')!
+  private readonly layout =
+    document.querySelector<HTMLSelectElement>('#lyric-layout')!
+  private readonly scroll =
+    document.querySelector<HTMLSelectElement>('#lyric-scroll')!
+  private readonly rate =
+    document.querySelector<HTMLInputElement>('#lyric-rate')!
+  private readonly toggle = document.getElementById('scroll-toggle')!
+  private hover: Direction | null = null
+  private hoverSince = 0
+  private fired: Direction | null = null
+  private source = ''
+
+  constructor() {
+    this.layout.onchange = () => this.render()
+    this.scroll.onchange = () => {
+      this.fraction = 0
+      this.sync()
+    }
+    this.rate.oninput = () => {
+      if (this.timer) this.tick()
+      this.linesPerMinute = Number(this.rate.value)
+      document.getElementById('lyric-rate-value')!.textContent =
+        this.rate.value + ' 行/分'
+    }
+    this.toggle.onclick = () => {
+      if (!this.scrolling && this.index >= this.song.lines.length - 1) {
+        this.index = 0
+        this.fraction = 0
+      }
+      this.scrolling = !this.scrolling
+      this.sync()
+    }
+    this.rail
+      .querySelectorAll<HTMLButtonElement>('button')
+      .forEach((button) => {
+        button.onclick = () =>
+          this.move(Number(button.dataset.line) as Direction)
+      })
+  }
+
+  private get strategy(): Scroll {
+    return this.mode === 'manual' ? 'auto' : (this.scroll.value as Scroll)
+  }
+  private render() {
+    this.display.render(
+      this.song.lines,
+      this.index,
+      this.layout.value === 'free' ? 'free' : 'single',
+    )
+  }
+  private sync() {
+    clearInterval(this.timer)
+    this.timer = 0
+    this.tools.hidden = this.song.lines.length === 0
+    const hideRail = this.tools.hidden || this.strategy !== 'hand'
+    const boundsChanged = hideRail !== this.rail.hidden
+    this.rail.hidden = hideRail
+    this.rail.parentElement!.classList.toggle(
+      'with-lyric-rail',
+      !this.rail.hidden,
+    )
+    this.clearPoint()
+    document.getElementById('scroll-select-wrap')!.hidden =
+      this.mode === 'manual'
+    document.getElementById('speed-wrap')!.hidden = this.strategy !== 'auto'
+    this.toggle.hidden = this.mode !== 'manual'
+    this.toggle.textContent = this.scrolling
+      ? '暂停滚词'
+      : this.index > 0 && this.index < this.song.lines.length - 1
+        ? '继续滚词'
+        : '开始滚词'
+    this.toggle.setAttribute('aria-pressed', String(this.scrolling))
+    const playing =
+      this.mode === 'manual' ? this.scrolling : this.transportStart !== null
+    if (!this.tools.hidden && playing && this.strategy !== 'hand') {
+      this.lastTick = performance.now()
+      this.timer = window.setInterval(() => this.tick(), 100)
+      this.tick()
+    }
+    if (this.strategy !== 'timed' && this.index < 0) this.index = 0
+    this.render()
+    if (boundsChanged) this.display.updateBounds()
+  }
+
+  private tick() {
+    const now = performance.now()
+    const previous = this.index
+    if (this.strategy === 'timed' && this.transportStart !== null) {
+      const seconds = (now - this.transportStart) / 1000
+      let lo = 0,
+        hi = this.song.lines.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (this.song.lines[mid].time <= seconds) lo = mid + 1
+        else hi = mid
+      }
+      this.index = lo - 1
+    } else {
+      this.fraction += ((now - this.lastTick) * this.linesPerMinute) / 60000
+      const steps = Math.floor(this.fraction)
+      this.fraction -= steps
+      this.index = Math.min(
+        this.song.lines.length - 1,
+        Math.max(0, this.index) + steps,
+      )
+      if (this.scrolling && this.index === this.song.lines.length - 1) {
+        this.scrolling = false
+        this.sync()
+        return
+      }
+    }
+    this.lastTick = now
+    if (this.index !== previous) this.render()
+  }
+
+  setText(text: string) {
+    if (text === this.source) return
+    this.source = text
+    this.song = parseLyrics(text)
+    this.scrolling = false
+    this.index = 0
+    this.fraction = 0
+    const lrc = document.querySelector<HTMLOptionElement>('#lrc-option')!
+    lrc.disabled = lrc.hidden = !this.song.timed
+    if (this.scroll.value !== 'hand')
+      this.scroll.value = this.song.timed ? 'timed' : 'auto'
+    this.sync()
+  }
+  setMode(mode: PerformanceMode) {
+    this.mode = mode
+    this.transportStart = null
+    this.scrolling = false
+    this.fraction = 0
+    this.sync()
+  }
+  setTransport(start: number | null) {
+    this.transportStart = start
+    if (start !== null && this.strategy !== 'hand') this.index = 0
+    this.fraction = 0
+    this.sync()
+  }
+  move(direction: Direction): boolean {
+    if (!this.song.lines.length || this.strategy === 'timed') return false
+    this.index = Math.max(
+      0,
+      Math.min(this.song.lines.length - 1, this.index + direction),
+    )
+    this.fraction = 0
+    this.lastTick = performance.now()
+    this.render()
+    return true
+  }
+  clearPoint() {
+    this.hover = this.fired = null
+    delete this.rail.dataset.hover
+  }
+  // The visible strip owns the entire gesture while the fingertip is inside.
+  point(client: { x: number; y: number } | null, pointing: boolean): boolean {
+    if (this.rail.hidden) return false
+    if (!client) {
+      this.hover = null
+      delete this.rail.dataset.hover
+      return false
+    }
+    const r = this.rail.getBoundingClientRect()
+    if (
+      client.x < r.left ||
+      client.x > r.right ||
+      client.y < r.top ||
+      client.y > r.bottom
+    ) {
+      this.clearPoint()
+      return false
+    }
+    if (!pointing) {
+      this.hover = null
+      delete this.rail.dataset.hover
+      return true
+    }
+    const direction = client.y < r.top + r.height / 2 ? -1 : 1
+    this.rail.dataset.hover = String(direction)
+    const now = performance.now()
+    if (direction !== this.hover) {
+      this.hover = direction
+      this.hoverSince = now
+    } else if (direction !== this.fired && now - this.hoverSince >= 180) {
+      this.move(direction)
+      this.fired = direction
+    }
+    return true
+  }
+}

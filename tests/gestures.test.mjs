@@ -58,7 +58,7 @@ test('each continuous opening motion produces exactly one strum', () => {
       ['gathered', 4],
       ['open', 8],
     ),
-    ['strum', 'strum'],
+    ['palm', 'palm'],
   )
 })
 
@@ -70,13 +70,13 @@ test('lost tracking or an expired preparation cannot strum on entry', () => {
 test('stationary V and OK fire once, and transition directly to each other', () => {
   assert.deepEqual(
     perform(['v', 12], [null, 5], ['v', 8], ['ok', 10], ['v', 8]),
-    ['section', 'fill', 'section'],
+    ['v', 'ok', 'v'],
   )
 })
 
 test('holding V/OK consumes any prepared sweep; brief intermediate poses are ignored', () => {
   assert.deepEqual(
     perform(['gathered', 8], ['v', 1], ['ok', 8], ['open', 7], ['ok', 8]),
-    ['fill', 'fill'],
+    ['ok', 'ok'],
   )
 })

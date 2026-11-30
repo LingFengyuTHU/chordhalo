@@ -100,7 +100,65 @@ button:hover:enabled {
   font-size: 14px;
   padding: 9px 13px;
   box-shadow: 0 4px 16px #152c2430;
-  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#dismiss-tip {
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+#dismiss-tip:hover {
+  background: #ffffff26;
+}
+
+body[data-performance='manual'] .auto-setting,
+body[data-performance='manual'] .beat-group,
+body[data-performance='manual'] #bar {
+  display: none;
+}
+#performance-mode + .auto-setting {
+  margin-top: 12px;
+}
+.auto-setting .fill,
+#scroll-toggle {
+  width: 100%;
+}
+#lyric-tools .twocol {
+  grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
+}
+#lyric-rate {
+  width: 100%;
+}
+#lyric-rail {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: clamp(32px, 5%, 52px);
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  z-index: 4;
+  background: #112d25b8;
+  border-left: 1px solid #b8d6ba77;
+}
+#lyric-rail button {
+  color: #deead9;
+  font-size: 15px;
+}
+#lyric-rail button + button {
+  border-top: 1px solid #acc5a766;
+}
+#lyric-rail button:hover,
+#lyric-rail[data-hover='-1'] [data-line='-1'],
+#lyric-rail[data-hover='1'] [data-line='1'] {
+  background: #a6d99b66;
+  color: white;
+}
+.stage.with-lyric-rail .stage-head,
+.stage.with-lyric-rail .stage-foot {
+  right: calc(clamp(32px, 5%, 52px) + 10px);
 }
 #help-tip::before {
   content: '';

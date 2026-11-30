@@ -1,0 +1,126 @@
+#lyrics-line[data-lyric-mode='free'] {
+  inset: auto;
+  position: absolute;
+  box-sizing: border-box;
+  container-type: inline-size;
+  display: block;
+  overflow: hidden;
+  padding: 12px 15px;
+  border: 1px dashed rgb(213 236 213 / 42%);
+  border-radius: 9px;
+  background: transparent;
+  color: #fffefa;
+  text-align: center;
+  user-select: none;
+  pointer-events: none;
+}
+
+#lyrics-line[data-lyric-mode='free'][hidden] {
+  display: none;
+}
+
+.lyric-content {
+  display: grid;
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.lyric-current,
+.lyric-context > div {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.lyric-current {
+  margin: 0;
+  padding: 2px 0;
+  font:
+    650 clamp(18px, 6.1cqw, 38px) / 1.23 system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
+  text-shadow:
+    0 1px 3px #071810,
+    0 0 8px #153023,
+    0 0 14px rgb(225 255 192 / 70%);
+}
+
+.lyric-context {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  font:
+    500 clamp(13px, 3.8cqw, 21px) / 1.35 system-ui,
+    sans-serif;
+  color: rgb(255 255 248 / 82%);
+  text-shadow:
+    0 1px 3px #071810,
+    0 0 6px #10281b;
+}
+.lyric-context > div {
+  flex: none;
+  padding: 2px 0;
+}
+.lyric-before {
+  justify-content: flex-end;
+}
+
+#lyrics-line .lyric-grip {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  border: 0;
+  color: #eff9e9;
+  background: rgb(13 38 29 / 75%);
+  touch-action: none;
+  pointer-events: auto;
+}
+
+.lyric-grip:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+.lyric-move {
+  left: 0;
+  top: 0;
+  width: 36px;
+  height: 24px;
+  border-radius: 0 0 7px 0;
+  cursor: grab;
+}
+.lyric-move:active {
+  cursor: grabbing;
+}
+.lyric-move::before {
+  content: '';
+  display: inline-block;
+  width: 15px;
+  height: 9px;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.5px) 0 0 /
+    5px 4px;
+}
+.lyric-resize {
+  bottom: 0;
+  right: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px 0 0 0;
+  cursor: nwse-resize;
+}
+.lyric-resize::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: linear-gradient(
+    135deg,
+    transparent 44%,
+    currentColor 46% 52%,
+    transparent 54% 69%,
+    currentColor 71% 77%,
+    transparent 79%
+  );
+}
