@@ -188,6 +188,7 @@ class Guitar {
 export class Accompaniment {
   private generation = 0
   private repeatId?: number
+  private master?: GainNode
   private bus?: GainNode
   private guitar?: Guitar
   private soloBus?: GainNode
@@ -205,6 +206,54 @@ export class Accompaniment {
 
   constructor(private onBeat: (state: BeatState) => void) {}
 
+  // The recording tap survives transport stops and switches to manual strumming.
+  private output(ctx: AudioContext) {
+    if (!this.master) {
+      this.master = ctx.createGain()
+      this.master.connect(ctx.destination)
+    }
+    return this.master
+  }
+
+  async recordingAudio(microphone?: MediaStream) {
+    await unlockAudio()
+    const ctx = getContext().rawContext as AudioContext
+    // Some devices report "running" before the first audio buffers actually
+    // advance. Starting video then would shift the entire first take.
+    const ready = ctx.currentTime + 0.03
+    const deadline = performance.now() + 5000
+    while (ctx.currentTime < ready) {
+      if (performance.now() > deadline) throw new Error('音频设备尚未就绪')
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    const master = this.output(ctx)
+    const voice = microphone && ctx.createMediaStreamSource(microphone)
+    const mix = ctx.createMediaStreamDestination()
+    // A silent source keeps the audio clock running before the first note
+    // and between strums, even with no active instrument or microphone.
+    const silence = ctx.createConstantSource()
+    silence.offset.value = 0
+    silence.connect(mix)
+    silence.start()
+    const recordingGain = ctx.createGain()
+    recordingGain.gain.value = voice ? 0.7 : 1
+    recordingGain.connect(mix)
+    // Never route the microphone back to the speakers.
+    voice?.connect(recordingGain)
+    master.connect(recordingGain)
+    return {
+      track: mix.stream.getAudioTracks()[0],
+      disconnect: () => {
+        master.disconnect(recordingGain)
+        voice?.disconnect()
+        silence.stop()
+        silence.disconnect()
+        recordingGain.disconnect()
+        mix.stream.getTracks().forEach((track) => track.stop())
+      },
+    }
+  }
+
   async prepareAudio() {
     await unlockAudio()
     await loadSamples(getContext().rawContext as AudioContext)
@@ -219,7 +268,7 @@ export class Accompaniment {
     if (!this.soloGuitar) {
       this.soloBus = ctx.createGain()
       this.soloBus.gain.value = this.volume
-      this.soloBus.connect(ctx.destination)
+      this.soloBus.connect(this.output(ctx))
       this.soloGuitar = new Guitar(ctx, this.soloBus, bank)
     }
     const time = getContext().immediate()
@@ -249,7 +298,7 @@ export class Accompaniment {
     if (this.generation !== session) return
     this.bus = ctx.createGain()
     this.bus.gain.value = this.volume
-    this.bus.connect(ctx.destination)
+    this.bus.connect(this.output(ctx))
     this.guitar = new Guitar(ctx, this.bus, bank)
     const transport = getTransport()
     transport.bpm.value = this.bpm

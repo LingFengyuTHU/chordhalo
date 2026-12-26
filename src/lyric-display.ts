@@ -1,7 +1,7 @@
 import './lyric-display.css'
+import type { Lyric } from './lyrics'
 
 export type LyricDisplayMode = 'single' | 'free'
-type Line = { text: string }
 type Rect = { x: number; y: number; width: number; height: number }
 type Grip = 'move' | 'resize'
 
@@ -33,9 +33,28 @@ function grip(kind: Grip, label: string) {
   return button
 }
 
+// Keep each chord with its syllable across line wraps. Never interpret an
+// imported lyric or chord as HTML.
+export function renderLine(container: HTMLElement, line?: Lyric) {
+  container.replaceChildren()
+  if (!line) return
+  const { text, chords } = line
+  container.append(text.slice(0, chords[0]?.offset))
+  for (const [i, chord] of chords.entries()) {
+    const run = document.createElement('span')
+    run.className = 'chord-run'
+    const symbol = document.createElement('span')
+    symbol.className = 'chord-symbol'
+    symbol.textContent = chord.name
+    const words = text.slice(chord.offset, chords[i + 1]?.offset)
+    run.append(symbol, words || (text ? '\u200b' : ''))
+    container.append(run)
+  }
+}
+
 export class LyricDisplay {
   private stage: HTMLElement
-  private lines: readonly Line[] = []
+  private lines: readonly Lyric[] = []
   private index = -1
   private mode: LyricDisplayMode = 'single'
   private relative = loadRect()
@@ -62,7 +81,7 @@ export class LyricDisplay {
     this.observer.observe(this.stage)
   }
 
-  render(lines: readonly Line[], activeIndex: number, mode: LyricDisplayMode) {
+  render(lines: readonly Lyric[], activeIndex: number, mode: LyricDisplayMode) {
     if (
       this.lines === lines &&
       this.index === activeIndex &&
@@ -73,18 +92,18 @@ export class LyricDisplay {
     this.index = activeIndex
     this.mode = mode
     this.box.dataset.lyricMode = mode
-    const text = lines[activeIndex]?.text
-    this.box.hidden = !text
+    const line = lines[activeIndex]
+    this.box.hidden = !line?.text && !line?.chords.length
     if (mode === 'single') {
       this.box.style.removeProperty('left')
       this.box.style.removeProperty('top')
       this.box.style.removeProperty('width')
       this.box.style.removeProperty('height')
-      this.box.textContent = text || ''
-    } else if (text) {
+      renderLine(this.box, line)
+    } else if (!this.box.hidden) {
       if (this.content.parentElement !== this.box)
         this.box.replaceChildren(this.content, this.move, this.resize)
-      this.current.textContent = text
+      renderLine(this.current, line)
       this.layout()
     }
   }
@@ -161,10 +180,10 @@ export class LyricDisplay {
       i >= 0 && i < this.lines.length;
       i += direction
     ) {
-      const text = this.lines[i].text
-      if (!text) continue
+      const entry = this.lines[i]
+      if (!entry.text && !entry.chords.length) continue
       const line = document.createElement('div')
-      line.textContent = text
+      renderLine(line, entry)
       if (direction === -1) container.prepend(line)
       else container.append(line)
       used += line.getBoundingClientRect().height

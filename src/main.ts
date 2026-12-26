@@ -15,7 +15,10 @@ import {
 } from './palette'
 import { drawWheel } from './wheel'
 import { SongLyrics, type PerformanceMode } from './song-lyrics'
+import { parseLyrics } from './lyrics'
+import { renderLine } from './lyric-display'
 import { StageParticles } from './particles'
+import { setupRecording } from './recording'
 
 function el<T extends Element = HTMLElement>(id: string) {
   return document.getElementById(id) as unknown as T
@@ -26,6 +29,8 @@ const video = el<HTMLVideoElement>('camera-view'),
   finger = el('finger')
 const dialog = el<HTMLDialogElement>('dialog'),
   body = el('dialog-body')
+const modalOpen = () =>
+  dialog.open || el<HTMLDialogElement>('record-result').open
 const select = (id: string) => el<HTMLSelectElement>(id)
 const input = (id: string) => el<HTMLInputElement>(id)
 const button = (id: string) => el<HTMLButtonElement>(id)
@@ -135,6 +140,7 @@ const music = new Accompaniment((s) => {
     .forEach((b, i) => b.classList.toggle('active', i === s.beat - 1))
   refresh()
 })
+setupRecording(stage, music)
 function refresh() {
   const current = chords()[active]
   el('current').textContent = chordLabel(current)
@@ -370,7 +376,7 @@ function updateTrail(hand: 'left' | 'right', point: Point | null) {
   effects.trail(hand, point)
 }
 function stagePoint(p: Point | null): Point | null {
-  if (!p || !video.videoWidth || !video.videoHeight || dialog.open) return null
+  if (!p || !video.videoWidth || !video.videoHeight || modalOpen()) return null
   const bounds = stage.getBoundingClientRect()
   const scale = Math.max(
     bounds.width / video.videoWidth,
@@ -452,7 +458,7 @@ button('camera').onclick = async () => {
     camera = new HandCamera(video, {
       onPointer: pointer,
       onRightPointer: (p, pointing) => {
-        if (dialog.open) return true
+        if (modalOpen()) return true
         const pos = stagePoint(p)
         updateTrail('right', pos)
         const rect = stage.getBoundingClientRect()
@@ -462,7 +468,7 @@ button('camera').onclick = async () => {
         )
       },
       onGesture: (gesture) => {
-        if (dialog.open || loading) return
+        if (modalOpen() || loading) return
         if (gesture === 'palm') {
           effectAt('palm', rightPoint)
           if (preferences.mode === 'manual') void strum()
@@ -514,7 +520,9 @@ button('help').onclick = () => {
   body.innerHTML = `<dl class="guide-list">
     <dt>自动伴奏</dt><dd>选好调、速度和节奏型后点击「开始伴奏」。左手食指停在色环上，下一拍换和弦。右手比 V 预约切段，收拢再张掌预约一次随机加花。</dd>
     <dt>手动扫弦</dt><dd>左手选中的和弦立即生效。右手每收拢再张开一次，就扫一次弦。也可以点击「扫弦一次」，或用数字键选和弦、空格扫弦。</dd>
-    <dt>歌词</dt><dd>从「歌词与画面」导入歌词。自由选区左上角可拖动，右下角可缩放。手动扫弦时点「开始滚词」，用右侧滑块调速。自动伴奏可选择「手动翻行」，用右手食指指向画面右侧窄条的上半或下半，每次一行。</dd>
+    <dt>和弦歌词</dt><dd>从「歌词与画面」导入 TXT、LRC 或 ChordPro。把 [Am7] 写在要换和弦的字前面，金色和弦会显示在歌词上方。自由选区左上角可拖动，右下角可缩放。</dd>
+    <dt>滚词与翻行</dt><dd>手动扫弦时点「开始滚词」，用右侧滑块调速。自动伴奏可选择「手动翻行」，用右手食指指向画面右侧窄条的上半或下半，每次一行。</dd>
+    <dt>舞台录制</dt><dd>点「录制画面」开始，演奏结束后点「停止录制」预览并下载。默认只录舞台和伴奏，想录人声请先勾选麦克风，建议戴耳机。</dd>
     </dl><button id="guide-enter" class="primary guide-enter">回到弹唱台</button>`
   button('guide-enter').onclick = () => dialog.close()
 }
@@ -588,19 +596,57 @@ button('edit').onclick = () => {
 }
 button('lyrics-btn').onclick = () => {
   openDialog('歌词与画面')
-  body.innerHTML =
-    '<label for="lyrics-file">导入本地 TXT / LRC</label><input id="lyrics-file" type="file" accept=".txt,.lrc,text/plain"><label for="lyrics-text">歌词（每行一句）</label><textarea id="lyrics-text"></textarea><label for="filter">摄像头滤镜</label><select id="filter"><option value="none">原色</option><option value="grayscale(1) contrast(1.35)">黑白</option><option value="sepia(.7)">暖调</option></select><div class="actions"><button class="primary" id="lyrics-apply">应用</button></div>'
+  body.innerHTML = `
+    <label for="lyrics-file">导入 TXT、LRC 或 ChordPro 和弦歌词</label>
+    <input id="lyrics-file" type="file" accept=".txt,.lrc,.cho,.chopro,.chordpro,.chord,.crd,.pro,text/plain">
+    <label for="lyrics-text">歌词 · 每行一句，和弦写在对应字前</label>
+    <textarea id="lyrics-text" placeholder="[C]窗边的风[G/B]轻轻吹过&#10;[Am7]远处的灯[F]慢慢亮了"></textarea>
+    <div id="lyric-summary" role="status"></div>
+    <div id="lyric-preview" hidden></div>
+    <label for="filter">摄像头滤镜</label>
+    <select id="filter"><option value="none">原色</option><option value="grayscale(1) contrast(1.35)">黑白</option><option value="sepia(.7)">暖调</option></select>
+    <div class="actions"><button class="primary" id="lyrics-apply">应用</button></div>`
   const area = el<HTMLTextAreaElement>('lyrics-text')
+  const preview = el('lyric-preview')
+  const summary = el('lyric-summary')
+  const updatePreview = () => {
+    const { lines, title } = parseLyrics(area.value)
+    const sample = lines.find((line) => line.chords.length)
+    preview.hidden = !sample
+    renderLine(preview, sample)
+    const count = new Set(
+      lines.flatMap((line) => line.chords.map((c) => c.name)),
+    ).size
+    summary.textContent = sample
+      ? [
+          title,
+          lines.length + ' 行',
+          count + ' 种和弦',
+          '仅提示，换和弦仍由你控制',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : area.value.trim() && !lines.length
+        ? '未找到歌词，请检查文件内容。'
+        : ''
+    button('lyrics-apply').disabled = !!area.value.trim() && !lines.length
+  }
   area.value = lyricText
+  area.oninput = updatePreview
+  updatePreview()
   select('filter').value = video.style.filter || 'none'
-  input('lyrics-file').onchange = async () => {
-    const file = input('lyrics-file').files?.[0]
-    if (file)
-      try {
-        area.value = await file.text()
-      } catch {
-        notice('歌词文件读取失败。')
-      }
+  const picker = input('lyrics-file')
+  picker.onchange = async () => {
+    const file = picker.files?.[0]
+    if (!file) return
+    try {
+      const text = await file.text()
+      if (!area.isConnected || picker.files?.[0] !== file) return
+      area.value = text
+      updatePreview()
+    } catch {
+      summary.textContent = '歌词文件读取失败，请重新选择。'
+    }
   }
   button('lyrics-apply').onclick = () => {
     lyricText = area.value
@@ -611,7 +657,7 @@ button('lyrics-btn').onclick = () => {
 }
 document.addEventListener('keydown', (e) => {
   if (
-    dialog.open ||
+    modalOpen() ||
     e.repeat ||
     e.altKey ||
     e.ctrlKey ||

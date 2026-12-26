@@ -1,3 +1,31 @@
+#lyrics-line[data-lyric-mode='single'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chord-run {
+  display: inline-block;
+  max-width: 100%;
+  text-align: left;
+  vertical-align: baseline;
+}
+.chord-symbol {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  padding-right: 0.45em;
+  color: #ffdc87;
+  font:
+    700 max(12px, 0.82em) / 1.25 system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  text-shadow:
+    0 1px 3px #1b2116,
+    0 0 7px #4b3717;
+}
+.lyric-context .chord-symbol {
+  color: #edd7a7;
+}
+
 #lyrics-line[data-lyric-mode='free'] {
   inset: auto;
   position: absolute;
