@@ -520,7 +520,7 @@ button('help').onclick = () => {
   body.innerHTML = `<dl class="guide-list">
     <dt>自动伴奏</dt><dd>选好调、速度和节奏型后点击「开始伴奏」。左手食指停在色环上，下一拍换和弦。右手比 V 预约切段，收拢再张掌预约一次随机加花。</dd>
     <dt>手动扫弦</dt><dd>左手选中的和弦立即生效。右手每收拢再张开一次，就扫一次弦。也可以点击「扫弦一次」，或用数字键选和弦、空格扫弦。</dd>
-    <dt>和弦歌词</dt><dd>从「歌词与画面」导入 TXT、LRC 或 ChordPro。把 [Am7] 写在要换和弦的字前面，金色和弦会显示在歌词上方。自由选区左上角可拖动，右下角可缩放。</dd>
+    <dt>和弦歌词</dt><dd>从「歌词与画面」导入 TXT、LRC 或 ChordPro，也可点「图片识谱」识别并拖动和弦校对。把 [Am7] 写在要换和弦的字前面，金色和弦会显示在歌词上方。自由选区左上角可拖动，右下角可缩放。</dd>
     <dt>滚词与翻行</dt><dd>手动扫弦时点「开始滚词」，用右侧滑块调速。自动伴奏可选择「手动翻行」，用右手食指指向画面右侧窄条的上半或下半，每次一行。</dd>
     <dt>舞台录制</dt><dd>点「录制画面」开始，演奏结束后点「停止录制」预览并下载。默认只录舞台和伴奏，想录人声请先勾选麦克风，建议戴耳机。</dd>
     </dl><button id="guide-enter" class="primary guide-enter">回到弹唱台</button>`
@@ -597,6 +597,7 @@ button('edit').onclick = () => {
 button('lyrics-btn').onclick = () => {
   openDialog('歌词与画面')
   body.innerHTML = `
+    <button type="button" id="scan-open" class="dialog-action">图片识谱　<span>从谱图生成 ChordPro →</span></button>
     <label for="lyrics-file">导入 TXT、LRC 或 ChordPro 和弦歌词</label>
     <input id="lyrics-file" type="file" accept=".txt,.lrc,.cho,.chopro,.chordpro,.chord,.crd,.pro,text/plain">
     <label for="lyrics-text">歌词 · 每行一句，和弦写在对应字前</label>
@@ -607,6 +608,23 @@ button('lyrics-btn').onclick = () => {
     <select id="filter"><option value="none">原色</option><option value="grayscale(1) contrast(1.35)">黑白</option><option value="sepia(.7)">暖调</option></select>
     <div class="actions"><button class="primary" id="lyrics-apply">应用</button></div>`
   const area = el<HTMLTextAreaElement>('lyrics-text')
+  const scan = button('scan-open')
+  scan.onclick = async () => {
+    scan.disabled = true
+    try {
+      const { openScore } = await import('./score-editor')
+      if (dialog.open && scan.isConnected)
+        openScore((source) => {
+          area.value = source
+          updatePreview()
+          button('lyrics-apply').click()
+        })
+    } catch {
+      el('lyric-summary').textContent = '图片识谱加载失败，请刷新重试。'
+    } finally {
+      scan.disabled = false
+    }
+  }
   const preview = el('lyric-preview')
   const summary = el('lyric-summary')
   const updatePreview = () => {

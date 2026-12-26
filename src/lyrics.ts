@@ -4,10 +4,10 @@ export type ChordMark = { name: string; offset: number }
 export type Lyric = { time: number; text: string; chords: ChordMark[] }
 
 const timestamp = /\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]/g
-const chordName =
+export const chordName =
   /^(?:[A-G](?:maj|min|dim|aug|sus|add|omit|no|alt|[Mm+°øΔ△#b♭♯(),/\d-])*|N\.?C\.?)(?:\/[A-G][#b♯♭]?)?$/
 
-function parseLine(row: string): Lyric {
+export function parseLine(row: string): Lyric {
   const chords: ChordMark[] = []
   let text = ''
   let cursor = 0
@@ -19,7 +19,9 @@ function parseLine(row: string): Lyric {
     cursor = match.index! + match[0].length
   }
   text += row.slice(cursor)
-  return { text: text.trimEnd(), chords, time: 0 }
+  text = text.trimEnd()
+  for (const mark of chords) mark.offset = Math.min(mark.offset, text.length)
+  return { text, chords, time: 0 }
 }
 
 export function parseLyrics(text: string) {

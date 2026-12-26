@@ -705,6 +705,21 @@ textarea {
   margin-bottom: 10px;
   overflow-wrap: anywhere;
 }
+#scan-open {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  color: #224f39;
+  background: #e5efdd;
+  font-weight: 700;
+  padding: 13px 15px;
+  margin-bottom: 16px;
+}
+#scan-open span {
+  font-size: 13px;
+  font-weight: 500;
+}
 #lyric-preview {
   background: #18382e;
   color: white;
