@@ -102,6 +102,7 @@ const palette = loadPalette()
 const chords = () =>
   palette.slots.map((s) => chordFor(s, palette.key, palette.mode))
 let offset = 0
+let reselected = false
 let active = 0,
   queued: number | null = null,
   section: Section = 'A',
@@ -179,8 +180,17 @@ const music = new Accompaniment((s) => {
 setupRecording(stage, music)
 function refresh() {
   const current = currentChord()
-  const { following, score } = songLyrics
+  const { following, manualFollowing, tracking, score } = songLyrics
+  const target = manualFollowing
+    ? score.cues[score.nextIndex]?.chord
+    : undefined
+  const targetSlot = target ? chords().findIndex((c) => same(c, target)) : -1
   stage.classList.toggle('following', following)
+  stage.classList.toggle('tracking', tracking)
+  el('manual-follow-tools').hidden =
+    preferences.mode !== 'manual' || !score.available
+  input('manual-follow').checked = manualFollowing
+  button('manual-locate').hidden = el('manual-tip').hidden = !manualFollowing
   el('follow-switch').hidden = preferences.mode !== 'auto' || !score.available
   button('free-play').setAttribute('aria-pressed', String(!following))
   button('follow-play').setAttribute('aria-pressed', String(following))
@@ -245,6 +255,31 @@ function refresh() {
         : '下一拍 · ' + chordLabel(chords()[queued])
     el('stage-key').textContent =
       notes[palette.key] + (palette.mode === 'major' ? ' 大调' : ' 小调')
+    if (manualFollowing) {
+      const repeat =
+        target &&
+        !score.waitingForStrum &&
+        same(target, score.cues[score.current].chord)
+      const action =
+        repeat && !reselected
+          ? '重选再扫'
+          : score.waitingForStrum || repeat
+            ? '待弹'
+            : '下一个'
+      el('pending').textContent = target
+        ? action + ' · ' + chordLabel(target)
+        : '已到最后一个和弦'
+      const page = Math.floor(targetSlot / pageSize)
+      el('manual-tip').textContent = !target
+        ? '已弹到谱尾。点「定位」可以从任意位置再弹。'
+        : targetSlot < 0
+          ? '环上缺少 ' + chordLabel(target) + '，可点「按谱配环」补齐。'
+          : page !== offset / pageSize
+            ? chordLabel(target) + ' 在和弦环第 ' + (page + 1) + ' 页。'
+            : repeat
+              ? '同一和弦连扫不翻行。重选同一格再扫，可推进一格。'
+              : '扫到提示和弦时歌词跟进。点歌词上的和弦可重新定位。'
+    }
   }
   showInput()
   el('stage-state').textContent = loading
@@ -254,6 +289,7 @@ function refresh() {
       : '准备就绪'
   svg.querySelectorAll<SVGGElement>('[data-slot]').forEach((g) => {
     const i = Number(g.dataset.slot)
+    g.classList.toggle('strum-target', i === targetSlot)
     g.classList.toggle('chosen', i === active)
     g.classList.toggle('queued', i === queued)
     g.setAttribute('aria-pressed', String(i === active))
@@ -280,8 +316,9 @@ function refresh() {
   button('library').disabled = button('save-song').disabled = loading
   button('play').disabled = loading
   select('performance-mode').disabled = loading
-  el('mode-hint').textContent =
-    preferences.mode === 'manual'
+  el('mode-hint').textContent = manualFollowing
+    ? '左手选和弦，右手张掌扫弦。扫到提示和弦时歌词跟进。'
+    : preferences.mode === 'manual'
       ? '左手选和弦，右手收拢再张开扫弦。'
       : following
         ? '左手轻握再张掌，下一拍换和弦。右手张掌加花。'
@@ -303,6 +340,7 @@ function save() {
   }
 }
 function redraw() {
+  reselected = false
   active = 0
   queued = null
   select('key').value = String(palette.key)
@@ -359,10 +397,20 @@ function setControl(follow: boolean) {
 button('free-play').onclick = () => setControl(false)
 button('follow-play').onclick = () => setControl(true)
 input('show-chords').onchange = refresh
+input('manual-follow').onchange = () => {
+  reselected = false
+  songLyrics.setManualFollowing(input('manual-follow').checked)
+  refresh()
+}
 function requestCue(index: number) {
   const score = songLyrics.score
-  if (!songLyrics.following || loading || !score.request(index, running))
+  if (
+    !songLyrics.tracking ||
+    loading ||
+    !score.request(index, running, songLyrics.manualFollowing)
+  )
     return false
+  reselected = false
   if (running) music.queueChord(score.cues[index].chord, index)
   songLyrics.showPosition(running ? songLyrics.line : undefined)
   refresh()
@@ -370,7 +418,7 @@ function requestCue(index: number) {
 }
 function seekLine(line: number) {
   if (
-    !songLyrics.following ||
+    !songLyrics.tracking ||
     loading ||
     songLyrics.score.pending !== null ||
     !songLyrics.lines[line]
@@ -378,7 +426,11 @@ function seekLine(line: number) {
     return
   const index = songLyrics.score.firstOnLine(line)
   if (index !== undefined) requestCue(index)
-  else songLyrics.showPosition(line)
+  else {
+    reselected = false
+    songLyrics.showPosition(line)
+    refresh()
+  }
 }
 button('previous-cue').onclick = () => requestCue(songLyrics.score.current - 1)
 button('next-cue').onclick = () => requestCue(songLyrics.score.current + 1)
@@ -386,7 +438,7 @@ el('lyrics-line').onclick = (e) => {
   const target = (e.target as Element).closest<HTMLElement>('[data-cue]')
   if (target) requestCue(Number(target.dataset.cue))
 }
-button('locate-cue').onclick = () => {
+button('manual-locate').onclick = button('locate-cue').onclick = () => {
   openDialog('定位到曲谱')
   const list = document.createElement('div')
   list.className = 'cue-list'
@@ -410,13 +462,21 @@ button('locate-cue').onclick = () => {
     else seekLine(Number(row.dataset.line))
     dialog.close()
   }
-  body.innerHTML =
-    '<p class="editor-hint">点和弦定位，点歌词跳到该行。演奏中将在下一拍切换。</p>'
+  body.innerHTML = songLyrics.manualFollowing
+    ? '<p class="editor-hint">点和弦或歌词定位。用和弦环选好对应和弦，再扫弦继续。</p>'
+    : '<p class="editor-hint">点和弦定位，点歌词跳到该行。演奏中将在下一拍切换。</p>'
   body.append(list)
-  list.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })
+  list
+    .querySelector('[data-cue="' + songLyrics.score.current + '"]')
+    ?.scrollIntoView({ block: 'center' })
 }
 function choose(i: number) {
   if (songLyrics.following || !palette.slots[i] || loading) return
+  const score = songLyrics.score
+  reselected =
+    songLyrics.manualFollowing &&
+    !score.waitingForStrum &&
+    same(chords()[i], score.cues[score.current].chord)
   if (running) {
     queued = i
     music.queueChord(chords()[i])
@@ -448,6 +508,7 @@ function fill(fromPalm = false) {
   }
 }
 function stopPlayback() {
+  reselected = false
   music.stop()
   songLyrics.score.pending = null
   camera?.resetGestures()
@@ -468,11 +529,23 @@ function stopPlayback() {
 }
 async function strum() {
   music.setVolume(+input('volume').value / 100)
+  const score = songLyrics.manualFollowing ? songLyrics.score : undefined
+  const target = score?.nextIndex
+  const repeat = reselected
+  reselected = false
+  let played
   try {
-    await music.strumOnce(chords()[active])
+    played = await music.strumOnce(chords()[active])
   } catch {
     notice('扫弦音源未就绪，请再试一次。')
   }
+  if (
+    played &&
+    score === songLyrics.score &&
+    target === score.nextIndex &&
+    songLyrics.strummed(played, repeat)
+  )
+    refresh()
 }
 select('performance-mode').onchange = () => {
   stopPlayback()
@@ -488,7 +561,17 @@ select('performance-mode').onchange = () => {
 async function play() {
   if (loading) return
   if (preferences.mode === 'manual') {
-    effectAt('palm')
+    // Keep the flash away from the lyric when there is no hand to anchor it.
+    const wheel = el('wheel-wrap')
+    effectAt(
+      'palm',
+      songLyrics.manualFollowing
+        ? {
+            x: wheel.offsetLeft + wheel.offsetWidth / 2,
+            y: wheel.offsetTop,
+          }
+        : undefined,
+    )
     await strum()
     return
   }
@@ -557,6 +640,7 @@ svg.addEventListener('click', (e) => {
   if (g) choose(Number(g.dataset.slot))
 })
 svg.addEventListener('keydown', (e) => {
+  if (e.key === ' ' && songLyrics.manualFollowing) return
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault()
     e.stopPropagation()
@@ -747,7 +831,8 @@ button('help').onclick = () => {
     <dt>手动扫弦</dt><dd>左手选中的和弦立即生效。右手每收拢再张开一次，就扫一次弦。也可以点击「扫弦一次」，或用数字键选和弦、空格扫弦。</dd>
     <dt>和弦歌词</dt><dd>从「歌词与画面」导入 TXT、LRC 或 ChordPro，也可点「图片识谱」识别并拖动和弦校对。把 [Am7] 写在要换和弦的字前面，金色和弦会显示在歌词上方。自由选区左上角可拖动，右下角可缩放。</dd>
     <dt>配环与曲库</dt><dd>导入时可勾选「按谱配环」，也可在停止伴奏后从右侧配环。G/B 的最低音是 B。超过 9 格可按 [ 和 ] 翻页，用数字键选本页和弦。点「保存到曲库」保存当前曲谱和设置，下次从顶部「个人曲库」载入。</dd>
-    <dt>滚词与翻行</dt><dd>手动扫弦时点「开始滚词」，用右侧滑块调速。自动伴奏可选择「手动翻行」，用右手食指指向画面右侧窄条的上半或下半，每次一行。</dd>
+    <dt>按和弦翻行</dt><dd>手动扫弦导入带和弦的歌词后，依次扫出提示的和弦，歌词会跟着换行。选弦或弹错都不会翻行。同一和弦连扫保持原位，重选同一格再扫可推进到下一个同名和弦。点歌词上的和弦或「定位」可选起点。</dd>
+    <dt>滚词与翻行</dt><dd>手动扫弦时，纯歌词或关闭「按和弦翻行」后可点「开始滚词」，用滑块调速。自动伴奏可选择「手动翻行」，用右手食指指向画面右侧窄条的上半或下半，每次一行。</dd>
     <dt>舞台录制</dt><dd>点「录制画面」开始，演奏结束后点「停止录制」预览并下载。默认只录舞台和伴奏，想录人声请先勾选麦克风，建议戴耳机。</dd>
     </dl><button id="guide-enter" class="primary guide-enter">回到弹唱台</button>`
   button('guide-enter').onclick = () => dialog.close()
@@ -912,6 +997,7 @@ function setSong(
   id?: string,
   options?: Entry['lyrics'],
 ) {
+  reselected = false
   lyricText = text
   songName = name
   songId = id
@@ -1035,7 +1121,13 @@ function openLyrics(fit: boolean) {
         ? '应用并跟谱'
         : '应用'
     summary.textContent = sample
-      ? [title, lines.length + ' 行', '演奏时由你控制换和弦']
+      ? [
+          title,
+          lines.length + ' 行',
+          preferences.mode === 'manual' && count
+            ? '可按扫出的和弦自动翻行'
+            : '演奏时由你控制换和弦',
+        ]
           .filter(Boolean)
           .join(' · ')
       : area.value.trim() && !lines.length
@@ -1108,7 +1200,7 @@ document.addEventListener('keydown', (e) => {
   )
     return
   if (
-    songLyrics.following &&
+    songLyrics.tracking &&
     ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(e.key)
   ) {
     e.preventDefault()
@@ -1128,7 +1220,7 @@ document.addEventListener('keydown', (e) => {
       showPage(offset / pageSize + (e.code === 'BracketLeft' ? -1 : 1))
   } else if (
     e.code === 'Space' &&
-    (songLyrics.following || !(e.target as Element).closest('button,a'))
+    (songLyrics.tracking || !(e.target as Element).closest('button,a'))
   ) {
     e.preventDefault()
     void play()

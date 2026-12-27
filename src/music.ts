@@ -243,6 +243,7 @@ export class Accompaniment {
     }
     this.soloGuitar.damp(time)
     this.soloGuitar.strum(guitarVoicing(chord), false, time, 0.44)
+    return chord
   }
 
   async start({ chord, bpm, style, section = 'A' }: StartOptions) {

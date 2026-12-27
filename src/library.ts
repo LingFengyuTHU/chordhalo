@@ -35,6 +35,8 @@ export function validEntry(data: unknown): data is Entry {
     (e.mode === 'manual' || e.mode === 'auto') &&
     (e.lyrics?.layout === 'free' || e.lyrics?.layout === 'single') &&
     (e.lyrics.follow === undefined || typeof e.lyrics.follow === 'boolean') &&
+    (e.lyrics.manualFollow === undefined ||
+      typeof e.lyrics.manualFollow === 'boolean') &&
     (e.lyrics.showChords === undefined ||
       typeof e.lyrics.showChords === 'boolean') &&
     ['auto', 'hand', 'timed'].includes(e.lyrics.scroll) &&

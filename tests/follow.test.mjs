@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FollowScore } from '../src/follow.ts'
+import { parseChord } from '../src/chords.ts'
 import { parseLyrics } from '../src/lyrics.ts'
 import {
   FollowPalm,
@@ -37,6 +38,55 @@ test('follow keeps every occurrence, even repeated cues and instrumental lines',
     new FollowScore(parseLyrics('普通歌词\n[N.C.]').lines).available,
     false,
   )
+})
+test('manual strokes follow the expected chord, including quality and bass, without skipping ahead', () => {
+  const score = new FollowScore(
+    parseLyrics('[C]甲[G/B]乙\n过门\n[N.C.][Am7]丙\n[D/F#]丁').lines,
+  )
+  const stroke = (name) => score.matchStrum(parseChord(name))
+  assert.ok(score.request(0, false, true))
+  assert.equal(score.nextIndex, 0)
+  assert.equal(stroke('G/B'), false)
+  assert.equal(score.waitingForStrum, true)
+  assert.ok(stroke('C'))
+  assert.equal(score.nextIndex, 1)
+  for (const name of ['C', 'G', 'Am7', 'D/F#'])
+    assert.equal(stroke(name), false)
+  assert.ok(stroke('G/B'))
+  assert.equal(score.cues[score.current].line, 0)
+  assert.equal(stroke('Am'), false)
+  assert.ok(stroke('Am7'))
+  assert.equal(score.cues[score.current].line, 2)
+  assert.ok(stroke('D/Gb'))
+  assert.equal(stroke('C'), false)
+  assert.equal(score.current, 3)
+  assert.ok(score.request(1, false, true))
+  assert.equal(stroke('Am7'), false)
+  assert.ok(stroke('G/B'))
+  assert.equal(score.nextIndex, 2)
+  assert.equal(new FollowScore([]).matchStrum(parseChord('C')), false)
+})
+test('manual repeats hold unless reselected, and can resolve to the next distinct chord', () => {
+  const score = new FollowScore(
+    parseLyrics('[Am]甲[Am]乙\n[Am]丙\n[Am]丁[G]戊').lines,
+  )
+  const am = parseChord('Am')
+  score.request(0, false, true)
+  assert.ok(score.matchStrum(am, true))
+  for (let i = 0; i < 8; i++) assert.equal(score.matchStrum(am), false)
+  assert.equal(score.current, 0)
+  assert.ok(score.matchStrum(am, true))
+  assert.equal(score.current, 1)
+  assert.ok(score.matchStrum(am, true))
+  assert.equal(score.cues[score.current].line, 1)
+  assert.equal(score.matchStrum(parseChord('F')), false)
+  assert.ok(score.matchStrum(parseChord('G')))
+  assert.equal(score.current, 4)
+  assert.equal(score.matchStrum(parseChord('G'), true), false)
+  assert.ok(score.request(0, true))
+  assert.equal(score.matchStrum(am), false)
+  assert.ok(score.acknowledge(0))
+  assert.equal(score.nextIndex, 1)
 })
 test('timed lyrics retain timestamp order, with no deduplication across lines', () => {
   const score = new FollowScore(

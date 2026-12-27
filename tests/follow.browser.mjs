@@ -215,9 +215,121 @@ try {
   assert.ok(await page.isVisible('#wheel'))
   assert.ok(await page.isHidden('#follow-switch'))
   assert.ok(await page.isVisible('#speed-wrap'))
+  await page.selectOption('#performance-mode', 'manual')
+  assert.ok(await page.isHidden('#manual-follow-tools'))
+  assert.ok(await page.isVisible('#scroll-toggle'))
+  await click('#lyrics-btn')
+  await page.fill(
+    '#lyrics-text',
+    '{title: 手动翻行}\n[C]甲[G/B]乙\n[Am7]丙\n[Am7]丁\n[D/F#]戊',
+  )
+  await page.check('#auto-wheel')
+  await click('#lyrics-apply')
+  assert.ok(await page.isChecked('#manual-follow'))
+  assert.ok(await page.isVisible('#wheel-wrap'))
+  assert.ok(await page.isHidden('#speed-wrap'))
+  assert.ok(await page.isHidden('#scroll-toggle'))
+  assert.equal(await text('#pending'), '待弹 · C')
+  assert.equal(await page.locator('#lyrics-line [aria-current]').count(), 0)
+  await click('#play')
+  await position(0)
+  assert.equal(await text('#pending'), '下一个 · G/B')
+  assert.equal(await page.textContent('#wheel .strum-target .note'), 'G/B')
+  await key('3')
+  assert.equal(await text('#current'), 'Am7')
+  await click('#play')
+  await position(0)
+  await key('2')
+  assert.equal(await text('#current'), 'G/B')
+  await position(0)
+  await click('#camera')
+  await page.waitForSelector('#camera:text("关闭摄像头")')
+  await pose('', 5, 'gathered')
+  await pose('', 4, 'open')
+  await position(1)
+  await click('#camera')
+  await page.selectOption('#lyric-layout', 'free')
+  await click('#play')
+  await position(1)
+  await key('3')
+  await key('Space')
+  await position(2)
+  assert.match(await text('.lyric-current'), /丙/)
+  await click('#play')
+  await position(2)
+  assert.match(await text('#pending'), /重选再扫/)
+  await key('3')
+  await click('#play')
+  await position(3)
+  assert.match(await text('.lyric-current'), /丁/)
+  await shot('manual-follow')
+  await page.setViewportSize({ width: 375, height: 800 })
+  await shot('manual-mobile')
+  assert.ok(
+    await page.evaluate(() => {
+      const box = document.querySelector('#lyrics-line').getBoundingClientRect()
+      const segments = document.querySelectorAll('#wheel .segment')
+      return (
+        [...segments].every(
+          (s) => s.getBoundingClientRect().right <= box.left,
+        ) &&
+        document.querySelector('#edit').getBoundingClientRect().top >=
+          box.bottom
+      )
+    }),
+  )
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  )
+  await page.setViewportSize({ width: 1350, height: 930 })
+  await page.focus('#wheel [data-slot="3"]')
+  await key('Enter')
+  await position(3)
+  await key('Space')
+  await position(4)
+  assert.equal(await text('#pending'), '已到最后一个和弦')
+  await click('#manual-locate')
+  await click('.cue-list [data-cue="1"]')
+  assert.equal(await text('#pending'), '待弹 · G/B')
+  assert.equal(await text('#current'), 'D/F#')
+  await page.uncheck('#manual-follow')
+  assert.ok(await page.isVisible('#speed-wrap'))
+  assert.ok(await page.isVisible('#scroll-toggle'))
+  assert.equal(await page.locator('#wheel .strum-target').count(), 0)
+  await click('#save-song')
+  await click('#book-save')
+  await click('#dialog .dialog-head button')
+  await page.reload()
+  await click('#guide-enter')
+  await click('#library')
+  await page.fill('#book-search', '手动翻行')
+  await click('.load-song')
+  assert.equal(await page.inputValue('#performance-mode'), 'manual')
+  assert.ok(!(await page.isChecked('#manual-follow')))
+  await click('#scroll-toggle')
+  await page.check('#manual-follow')
+  assert.equal(await text('#pending'), '待弹 · C')
+  assert.equal(
+    await page.getAttribute('#scroll-toggle', 'aria-pressed'),
+    'false',
+  )
+  await click('#play')
+  await position(0)
+  await page.selectOption('#performance-mode', 'auto')
+  assert.ok(await page.isHidden('#manual-follow-tools'))
+  assert.ok(await page.isVisible('#speed-wrap'))
+  await click('#follow-play')
+  await position(0)
+  await key('ArrowRight')
+  await position(1)
+  await page.selectOption('#performance-mode', 'manual')
+  assert.ok(await page.isVisible('#wheel-wrap'))
+  assert.equal(await text('#pending'), '待弹 · G/B')
   assert.deepEqual(errors, [])
   console.log(
-    'Verified follow navigation, left palm, simultaneous fill, beat sync, manual strum, library, mobile and wheel fallback',
+    'Verified follow navigation, left palm, simultaneous fill, beat sync, manual chord matching via palm, button and space, library, mobile and wheel fallback',
   )
 } finally {
   await browser.close()

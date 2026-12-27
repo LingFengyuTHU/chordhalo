@@ -60,9 +60,10 @@ export function renderLine(
     if (score && cue !== undefined) {
       symbol.dataset.cue = String(cue)
       symbol.title = '跳到第 ' + (cue + 1) + ' 个和弦'
-      if (cue === score.current) symbol.setAttribute('aria-current', 'step')
+      if (!score.waitingForStrum && cue === score.current)
+        symbol.setAttribute('aria-current', 'step')
       if (cue === score.pending) symbol.classList.add('cue-pending')
-      else if (cue === score.current + 1) symbol.classList.add('cue-next')
+      else if (cue === score.nextIndex) symbol.classList.add('cue-next')
     }
     const words = text.slice(chord.offset, chords[i + 1]?.offset)
     run.append(symbol, words || (text ? '\u200b' : ''))
@@ -77,6 +78,7 @@ export class LyricDisplay {
   private mode: LyricDisplayMode = 'single'
   private relative = loadRect()
   private score?: FollowScore
+  private wideFrame = false
   private preceding = document.createElement('div')
   private current = document.createElement('div')
   private following = document.createElement('div')
@@ -105,6 +107,7 @@ export class LyricDisplay {
     activeIndex: number,
     mode: LyricDisplayMode,
     score?: FollowScore,
+    wideFrame = false,
   ) {
     if (
       !score &&
@@ -114,8 +117,8 @@ export class LyricDisplay {
       this.mode === mode
     )
       return
-    if (Boolean(this.score) !== Boolean(score))
-      this.relative = loadRect(!!score)
+    if (this.wideFrame !== wideFrame) this.relative = loadRect(wideFrame)
+    this.wideFrame = wideFrame
     this.score = score
     this.lines = lines
     this.index = activeIndex
@@ -252,7 +255,7 @@ export class LyricDisplay {
   private save() {
     try {
       localStorage.setItem(
-        this.score ? followKey : storageKey,
+        this.wideFrame ? followKey : storageKey,
         JSON.stringify(this.relative),
       )
     } catch {

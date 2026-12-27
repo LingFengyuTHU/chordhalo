@@ -1,11 +1,13 @@
 import { parseLyrics } from './lyrics'
 import { LyricDisplay } from './lyric-display'
 import { FollowScore } from './follow'
+import type { Chord } from './chords'
 
 export type PerformanceMode = 'auto' | 'manual'
 type Scroll = 'auto' | 'hand' | 'timed'
 export type LyricOptions = {
   follow?: boolean
+  manualFollow?: boolean
   showChords?: boolean
   layout: 'single' | 'free'
   scroll: Scroll
@@ -17,8 +19,17 @@ export class SongLyrics {
   private song = parseLyrics('')
   score = new FollowScore(this.song.lines)
   private preferFollow = false
+  private preferManualFollow = true
   get following() {
     return this.preferFollow && this.mode === 'auto' && this.score.available
+  }
+  get manualFollowing() {
+    return (
+      this.preferManualFollow && this.mode === 'manual' && this.score.available
+    )
+  }
+  get tracking() {
+    return this.following || this.manualFollowing
   }
   get lines() {
     return this.song.lines
@@ -87,7 +98,8 @@ export class SongLyrics {
       this.song.lines,
       this.index,
       this.layout.value === 'free' ? 'free' : 'single',
-      this.following ? this.score : undefined,
+      this.tracking ? this.score : undefined,
+      this.following,
     )
   }
   private sync() {
@@ -106,8 +118,8 @@ export class SongLyrics {
     document.getElementById('scroll-select-wrap')!.hidden =
       this.mode === 'manual' || this.following
     document.getElementById('speed-wrap')!.hidden =
-      this.following || this.strategy !== 'auto'
-    this.toggle.hidden = this.mode !== 'manual'
+      this.tracking || this.strategy !== 'auto'
+    this.toggle.hidden = this.mode !== 'manual' || this.manualFollowing
     this.toggle.textContent = this.scrolling
       ? '暂停滚词'
       : this.index > 0 && this.index < this.song.lines.length - 1
@@ -117,7 +129,7 @@ export class SongLyrics {
     const playing =
       this.mode === 'manual' ? this.scrolling : this.transportStart !== null
     if (
-      !this.following &&
+      !this.tracking &&
       !this.tools.hidden &&
       playing &&
       this.strategy !== 'hand'
@@ -165,6 +177,7 @@ export class SongLyrics {
   settings(): LyricOptions {
     return {
       follow: this.preferFollow,
+      manualFollow: this.preferManualFollow,
       showChords:
         document.querySelector<HTMLInputElement>('#show-chords')!.checked,
       layout: this.layout.value === 'single' ? 'single' : 'free',
@@ -178,11 +191,13 @@ export class SongLyrics {
     this.song = parseLyrics(text)
     this.score = new FollowScore(this.song.lines)
     this.preferFollow = !!options?.follow && this.score.available
+    this.preferManualFollow = options?.manualFollow ?? true
+    this.score.waitingForStrum = this.manualFollowing
     document.querySelector<HTMLInputElement>('#show-chords')!.checked =
       options?.showChords !== false
     this.scrolling = false
     this.index = 0
-    if (this.following) this.index = this.score.cues[0].line
+    if (this.tracking) this.index = this.score.cues[0].line
     this.fraction = 0
     const lrc = document.querySelector<HTMLOptionElement>('#lrc-option')!
     lrc.disabled = lrc.hidden = !this.song.timed
@@ -201,6 +216,8 @@ export class SongLyrics {
   }
   setMode(mode: PerformanceMode) {
     this.mode = mode
+    this.score.waitingForStrum = false
+    if (this.manualFollowing) this.alignManual(this.index)
     if (this.following) this.index = this.score.cues[this.score.current].line
     this.transportStart = null
     this.scrolling = false
@@ -220,8 +237,38 @@ export class SongLyrics {
     if (this.following) this.index = this.score.cues[this.score.current].line
     this.sync()
   }
+  setManualFollowing(enabled: boolean) {
+    this.preferManualFollow = enabled
+    this.scrolling = false
+    this.fraction = 0
+    this.score.waitingForStrum = false
+    if (this.manualFollowing) this.alignManual(this.index)
+    this.sync()
+  }
+  // A line without marks keeps the sounding chord. Resume matching at the
+  // first playable mark after it, including when switching from timed scroll.
+  private alignManual(line: number) {
+    const { cues, current } = this.score
+    const next =
+      cues[current]?.line === line
+        ? current
+        : cues.findIndex((c) => c.line >= line)
+    this.score.current = next < 0 ? this.score.cues.length - 1 : next
+    this.score.waitingForStrum = next >= 0
+  }
+  strummed(chord: Chord, reselected: boolean) {
+    if (!this.manualFollowing || !this.score.matchStrum(chord, reselected))
+      return false
+    this.showPosition()
+    return true
+  }
   showPosition(line = this.score.cues[this.score.current].line) {
-    if (!this.following) return
+    if (!this.tracking) return
+    if (
+      this.manualFollowing &&
+      line !== this.score.cues[this.score.current].line
+    )
+      this.alignManual(line)
     this.index = line
     this.render()
   }

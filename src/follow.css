@@ -127,19 +127,19 @@
   bottom: 25%;
   font-size: clamp(18px, 3.8cqw, 36px);
 }
-.following #lyrics-line .chord-symbol,
+.tracking #lyrics-line .chord-symbol,
 .cue-list .chord-symbol {
   padding: 0 0.36em 0 0;
   color: #c5d8c9;
 }
-.following #lyrics-line button.chord-symbol,
+.tracking #lyrics-line button.chord-symbol,
 .cue-list button.chord-symbol {
   pointer-events: auto;
   text-align: left;
   cursor: pointer;
   border-radius: 3px;
 }
-.following #lyrics-line .chord-symbol[aria-current],
+.tracking #lyrics-line .chord-symbol[aria-current],
 .cue-list .chord-symbol[aria-current] {
   color: #ffe29b;
   text-shadow:
@@ -148,16 +148,16 @@
   text-decoration: underline;
   text-underline-offset: 0.12em;
 }
-.following #lyrics-line button.cue-next,
+.tracking #lyrics-line button.cue-next,
 .cue-list button.cue-next {
   color: #acf2d2;
 }
-.following #lyrics-line button.cue-pending,
+.tracking #lyrics-line button.cue-pending,
 .cue-list button.cue-pending {
   color: #fff;
   background: #397457;
 }
-.following #lyrics-line button.chord-symbol:hover,
+.tracking #lyrics-line button.chord-symbol:hover,
 .cue-list button.chord-symbol:hover {
   color: white;
 }
@@ -193,6 +193,14 @@
   color: #fff4bf;
 }
 @container (max-width: 520px) {
+  .tracking:not(.following):has(#lyrics-line[data-lyric-mode='free'])
+    #wheel-wrap {
+    left: 0;
+    width: 55%;
+  }
+  .tracking:not(.following) .stage-foot {
+    bottom: 5px;
+  }
   .following.stage .stage-read {
     top: 15%;
   }
@@ -209,4 +217,37 @@
     padding: 4px 7px;
     font-size: 12px;
   }
+}
+#wheel .strum-target:not(.chosen, .hover) .segment {
+  stroke: #acf2d2;
+  stroke-dasharray: 7 4;
+  stroke-width: 5;
+}
+#manual-follow-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #f1f5ec;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+#manual-follow-tools label {
+  margin: 0;
+}
+#manual-follow {
+  accent-color: #315540;
+}
+#manual-locate {
+  flex: none;
+  padding: 4px 9px;
+  background: #e0ebd8;
+  font-size: 13px;
+}
+#manual-tip {
+  width: 100%;
+  color: #526458;
+  font-size: 12px;
+  line-height: 1.6;
 }
