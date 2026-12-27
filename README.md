@@ -1,5 +1,9 @@
 # 弦晕 ChordHalo
 
+[打开在线弹唱台](https://lingfengyuthu.github.io/chordhalo/) · [查看发布记录](https://github.com/LingFengyuTHU/chordhalo/actions/workflows/pages.yml)
+
+建议用桌面版 Chrome 或 Edge 打开。首次开启手势时请允许摄像头权限。在线版和本机开发地址的个人曲库分别保存在各自的浏览器存储中。
+
 弦晕用摄像头和原声吉他采样给演唱伴奏。自动模式下，可以用左手食指在和弦环上选和弦，也可以导入带和弦的歌词，左手轻握再张掌跟谱弹唱。手动模式下，左手选定和弦，右手每次收拢再张掌就扫一次弦。也可以直接用键盘或鼠标演奏。
 
 ## 运行与演奏
@@ -106,6 +110,8 @@ npm run dev
 后续计划包括 6/8 等更多伴奏型、C 段与风格化滤镜。
 
 ## 构建与素材
+
+推送到 `main` 后，[GitHub Actions](.github/workflows/pages.yml) 会按锁文件安装依赖，运行单元测试、类型检查和生产构建，检查音源及模型文件，再将 `dist/` 发布到 GitHub Pages。任一步失败都会阻止新版本上线。需要重新发布时，可在 Actions 中选择「Deploy ChordHalo to GitHub Pages」，点击「Run workflow」并选择 `main`。
 
 `npm test` 运行单元测试。`npm run test:follow` 在 Chrome 中用模拟手部关键点检查跟谱、节拍同步和张掌扫弦。`npm run test:library` 检查配环、播放低音和曲库管理，`npm run test:scan` 检查图片识谱及导入流程。
 
