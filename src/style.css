@@ -152,9 +152,6 @@ body[data-performance='manual'] .beat-group,
 body[data-performance='manual'] #bar {
   display: none;
 }
-#performance-mode + .auto-setting {
-  margin-top: 12px;
-}
 .auto-setting .fill,
 #scroll-toggle {
   width: 100%;
@@ -540,10 +537,12 @@ h1 {
   color: #c7dca3;
   font-size: 14px;
 }
-.stage:has(#lyrics-line[data-lyric-mode='free']:not([hidden])) .stage-read {
+.stage:not(.following):has(#lyrics-line[data-lyric-mode='free']:not([hidden]))
+  .stage-read {
   top: 28%;
 }
-.stage:has(#lyrics-line[data-lyric-mode='free']:not([hidden])) .pending {
+.stage:not(.following):has(#lyrics-line[data-lyric-mode='free']:not([hidden]))
+  .pending {
   margin-top: 6px;
 }
 #finger {
@@ -979,6 +978,7 @@ textarea {
   .workspace {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
   }
   .stage {
     min-height: 280px;
@@ -993,10 +993,11 @@ textarea {
   .stage-read {
     left: 67%;
   }
-  .stage:has(#lyrics-line[data-lyric-mode='free']:not([hidden])) .stage-read {
+  .stage:not(.following):has(#lyrics-line[data-lyric-mode='free']:not([hidden]))
+    .stage-read {
     top: 31%;
   }
-  .stage:has(#lyrics-line[data-lyric-mode='free']:not([hidden]))
+  .stage:not(.following):has(#lyrics-line[data-lyric-mode='free']:not([hidden]))
     .stage-read
     small {
     display: none;

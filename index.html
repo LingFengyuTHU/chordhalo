@@ -62,9 +62,21 @@
               <svg id="wheel" viewBox="0 0 400 400" aria-label="和弦环"></svg>
             </div>
             <div class="stage-read">
-              <small>当前和弦</small><strong id="current">C</strong
-              ><span id="current-name">I · 主和弦</span>
+              <small>当前和弦</small>
+              <strong id="current">C</strong>
+              <div class="upcoming" hidden>
+                <div>
+                  <small>下一个</small><strong id="next-chord"></strong>
+                </div>
+                <div>
+                  <small>再下一个</small><strong id="later-chord"></strong>
+                </div>
+              </div>
+              <span id="current-name">I · 主和弦</span>
               <div class="pending" id="pending">等待开始</div>
+              <div class="follow-beats" hidden aria-hidden="true">
+                <i></i><i></i><i></i><i></i>
+              </div>
             </div>
             <div id="lyrics-line" hidden></div>
             <div id="lyric-rail" aria-label="歌词翻行区" hidden>
@@ -78,6 +90,34 @@
             <div id="finger" hidden></div>
             <div class="stage-foot">
               <span id="input-state">键盘 / 鼠标</span>
+              <div id="follow-nav" hidden>
+                <button
+                  type="button"
+                  id="previous-cue"
+                  class="glass"
+                  title="上一个和弦 ←"
+                  aria-label="上一个和弦"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  id="locate-cue"
+                  class="glass"
+                  title="打开全谱定位"
+                >
+                  定位
+                </button>
+                <button
+                  type="button"
+                  id="next-cue"
+                  class="glass"
+                  title="下一个和弦 →"
+                  aria-label="下一个和弦"
+                >
+                  →
+                </button>
+              </div>
               <div id="wheel-pages" hidden>
                 <button
                   id="prev-wheel"
@@ -138,6 +178,16 @@
             <option value="auto">自动伴奏</option>
             <option value="manual">手动扫弦</option>
           </select>
+          <div id="follow-switch" hidden>
+            <div
+              class="section-buttons"
+              role="group"
+              aria-label="自动伴奏控制方式"
+            >
+              <button id="free-play" aria-pressed="true">和弦环</button>
+              <button id="follow-play" aria-pressed="false">跟谱弹唱</button>
+            </div>
+          </div>
           <div class="auto-setting">
             <label for="style">吉他节奏型</label
             ><select id="style">
@@ -145,7 +195,7 @@
               <option value="strum">轻快扫弦</option>
             </select>
           </div>
-          <div class="twocol">
+          <div class="twocol" id="tonality">
             <div>
               <label for="key">主音</label
               ><select id="key"></select>
@@ -186,6 +236,13 @@
             <hr />
             <h2>歌词</h2>
             <div id="song-name"></div>
+            <label id="show-chords-wrap" class="switch-label" hidden
+              ><input
+                type="checkbox"
+                id="show-chords"
+                checked
+              />显示和弦预告</label
+            >
             <div class="section-buttons song-actions">
               <button id="fit-wheel" hidden>按谱配环</button>
               <button id="save-song">保存到曲库</button>

@@ -10,6 +10,8 @@ import scalarBinary from '../node_modules/@mediapipe/tasks-vision/wasm/vision_wa
 import {
   extended,
   handPose,
+  pinchPose,
+  PinchGesture,
   RightHandGestures,
   type HandGesture,
 } from './gestures'
@@ -20,6 +22,8 @@ export interface HandPoint {
 }
 
 interface CameraCallbacks {
+  control(): 'auto' | 'manual' | 'follow' | 'blocked'
+  onPinch(point: HandPoint | null, ready: boolean, fired: boolean): void
   onPointer(point: HandPoint | null): void
   onRightPointer?(point: HandPoint | null, pointing: boolean): boolean | void
   onGesture(action: HandGesture): void
@@ -65,6 +69,7 @@ export class HandCamera {
   private stream: MediaStream | null = null
   private detector: HandLandmarker | null = null
   private rightHand = new RightHandGestures()
+  private pinch = new PinchGesture()
 
   constructor(
     private video: HTMLVideoElement,
@@ -86,7 +91,7 @@ export class HandCamera {
           facingMode: 'user',
           width: { ideal: 640 },
           height: { ideal: 480 },
-          frameRate: { ideal: 24 },
+          frameRate: { ideal: 30 },
         },
       })
       if (session !== this.generation) {
@@ -114,7 +119,7 @@ export class HandCamera {
         if (
           this.video.readyState >= 2 &&
           this.video.currentTime !== lastVideoTime &&
-          now - lastInference >= 50
+          now - lastInference >= (this.callbacks.control() === 'auto' ? 50 : 28)
         ) {
           lastInference = now
           lastVideoTime = this.video.currentTime
@@ -136,6 +141,12 @@ export class HandCamera {
   }
 
   private track(result: HandLandmarkerResult, now: number) {
+    const mode = this.callbacks.control()
+    if (mode === 'blocked') {
+      this.pinch.update(null, now)
+      this.rightHand.update(null, now)
+      return
+    }
     // Assign by mirror-space wrist position. The control regions stay stable
     // when handedness labels are uncertain; ambiguous hands perform no action.
     const wrists = result.landmarks.map((hand) => 1 - hand[0].x)
@@ -148,10 +159,32 @@ export class HandCamera {
         ? wrists.findIndex((x) => x > 0.52)
         : -1
     const indexTip = result.landmarks[left]?.[8]
-    const pointing = indexTip && extended(result.worldLandmarks[left], 8)
-    this.callbacks.onPointer(
-      pointing ? { x: 1 - indexTip.x, y: indexTip.y } : null,
-    )
+    if (mode === 'follow') {
+      const points = result.landmarks[left]
+      const pose = points
+        ? pinchPose(
+            result.worldLandmarks[left],
+            points,
+            this.video.videoWidth / this.video.videoHeight,
+          )
+        : null
+      const fired = this.pinch.update(pose, now)
+      this.callbacks.onPinch(
+        pose && points
+          ? {
+              x: 1 - (points[4].x + points[8].x) / 2,
+              y: (points[4].y + points[8].y) / 2,
+            }
+          : null,
+        this.pinch.ready,
+        fired,
+      )
+    } else {
+      const pointing = indexTip && extended(result.worldLandmarks[left], 8)
+      this.callbacks.onPointer(
+        pointing ? { x: 1 - indexTip.x, y: indexTip.y } : null,
+      )
+    }
 
     const rightTip = result.landmarks[right]?.[8]
     const rightHand = result.worldLandmarks[right]
@@ -174,7 +207,7 @@ export class HandCamera {
           this.video.videoWidth / this.video.videoHeight,
         )
       : null
-    const command = this.rightHand.update(pose, now)
+    const command = this.rightHand.update(pose, now, mode === 'manual')
     if (command) this.callbacks.onGesture(command)
   }
 
@@ -183,8 +216,9 @@ export class HandCamera {
     this.callbacks.onError(message)
   }
 
-  resetRightHand() {
+  resetGestures() {
     this.rightHand = new RightHandGestures()
+    this.pinch = new PinchGesture()
   }
 
   stop(): void {

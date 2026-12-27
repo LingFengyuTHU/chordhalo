@@ -65,9 +65,14 @@ export class RightHandGestures {
   private lastFrame = -Infinity
   private lastCommand: HandGesture | null = null
   private openDeadline = -Infinity
+  private lastStrum = -Infinity
 
-  update(pose: HandPose | null, now: number): HandGesture | null {
-    if (pose === null || now - this.lastFrame > 260) {
+  update(
+    pose: HandPose | null,
+    now: number,
+    manual = false,
+  ): HandGesture | null {
+    if (pose === null || now - this.lastFrame > (manual ? 160 : 260)) {
       this.candidate = null
       this.openDeadline = -Infinity
     }
@@ -78,6 +83,20 @@ export class RightHandGestures {
       this.since = now
     }
     const held = now - this.since
+    if (manual) {
+      // Confirm the preparation over two or more frames, then play on the
+      // first fully open frame. Holding a palm or entering open is silent.
+      if (pose === 'gathered' && held >= 30 && now - this.lastStrum >= 95)
+        this.openDeadline = now + 450
+      if (pose === 'open' && now <= this.openDeadline) {
+        this.openDeadline = -Infinity
+        this.lastStrum = now
+        return 'palm'
+      }
+      if ((pose === 'v' || pose === 'ok') && held >= 100)
+        this.openDeadline = -Infinity
+      return null
+    }
     if (pose === 'gathered' && held >= 90) {
       this.openDeadline = now + 650
       this.lastCommand = null
@@ -98,5 +117,63 @@ export class RightHandGestures {
       }
     }
     return null
+  }
+}
+
+// Distinct thresholds for contact and release leave a dead band for jitter.
+// A bent fist can bring the tips close together inside the palm. Reject it
+// before measuring the gap. Image coordinates are corrected for aspect ratio.
+export function pinchPose(world: Point3D[], image: Point3D[], aspect: number) {
+  const width = distance(world[5], world[17])
+  const length = distance(world[0], world[9])
+  const scale = Math.max(width, 0.75 * length)
+  const projected = (a: number, b: number) =>
+    Math.hypot((image[a].x - image[b].x) * aspect, image[a].y - image[b].y)
+  const visible = Math.max(projected(5, 17), 0.75 * projected(0, 9))
+  if (
+    !(scale > 0 && length > 0 && visible > 0.035) ||
+    distance(world[0], world[8]) < length * 1.04
+  )
+    return null
+  const gap = distance(world[4], world[8]) / scale
+  const screen = projected(4, 8) / visible
+  if (gap >= 0.58 && screen >= 0.48) return 'apart'
+  if ((gap < 0.32 && screen < 0.34) || (gap < 0.46 && screen < 0.18))
+    return 'touch'
+  return 'between'
+}
+
+export class PinchGesture {
+  private armed = false
+  private since = 0
+  private lastFrame = -Infinity
+  private lastPinch = -Infinity
+  private candidate: ReturnType<typeof pinchPose> = null
+
+  get ready() {
+    return this.armed
+  }
+  update(pose: ReturnType<typeof pinchPose>, now: number): boolean {
+    if (!pose || now - this.lastFrame > 160) {
+      this.armed = false
+      this.candidate = null
+    }
+    this.lastFrame = now
+    if (!pose) return false
+    if (this.candidate !== pose) {
+      this.since = now
+      this.candidate = pose
+    }
+    const held = now - this.since
+    if (pose === 'apart' && held >= 60 && now - this.lastPinch >= 125)
+      this.armed = true
+    if (pose === 'touch' && this.armed && held >= 26) {
+      // Consume even a too-fast contact. A held pinch must never fire later.
+      this.armed = false
+      if (now - this.lastPinch < 210) return false
+      this.lastPinch = now
+      return true
+    }
+    return false
   }
 }

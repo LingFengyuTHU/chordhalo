@@ -22,6 +22,7 @@ export { guitarVoicing } from './voicing'
 export type Style = 'fingerpick' | 'strum'
 export type Section = 'A' | 'B'
 export type BeatState = {
+  cue?: number
   beat: number
   bar: number
   chord: Chord
@@ -152,13 +153,15 @@ export class Accompaniment {
   private soloBus?: GainNode
   private soloGuitar?: Guitar
   private soloRequest = 0
+  private prepared?: Sample[]
   private volume = 0.78
   private bpm = 80
   private style: Style = 'fingerpick'
   private arrangement = new SectionArrangement('A')
   private chord: Chord = { root: 0, quality: 'maj' }
   private pitches = guitarVoicing(this.chord)
-  private pendingChord?: Chord
+  private pendingChord?: { chord: Chord; cue?: number }
+  private soundingCue?: number
   private audibleChanges: { time: number; chord: Chord }[] = []
   private step = 0
 
@@ -214,15 +217,16 @@ export class Accompaniment {
 
   async prepareAudio() {
     await unlockAudio()
-    await loadSamples(getContext().rawContext as AudioContext)
+    this.prepared = await loadSamples(getContext().rawContext as AudioContext)
   }
 
   async strumOnce(idleChord: Chord) {
     const request = ++this.soloRequest
-    await unlockAudio()
+    if (!this.prepared || getContext().state !== 'running')
+      await this.prepareAudio()
     const ctx = getContext().rawContext as AudioContext
-    const bank = await loadSamples(ctx)
-    if (request !== this.soloRequest) return
+    const bank = this.prepared
+    if (!bank || request !== this.soloRequest) return
     if (!this.soloGuitar) {
       this.soloBus = ctx.createGain()
       this.soloBus.gain.value = this.volume
@@ -295,6 +299,7 @@ export class Accompaniment {
       this.soloGuitar = undefined
     }
     this.pendingChord = undefined
+    this.soundingCue = undefined
     this.audibleChanges = []
     this.step = 0
   }
@@ -317,8 +322,8 @@ export class Accompaniment {
         0.01,
       )
   }
-  queueChord(chord: Chord) {
-    this.pendingChord = chord
+  queueChord(chord: Chord, cue?: number) {
+    this.pendingChord = { chord, cue }
   }
   queueSection(section: Section): number | null {
     return this.arrangement.queueSection(section)
@@ -334,9 +339,17 @@ export class Accompaniment {
     const { section, fill, transition } = this.arrangement
     let bassChange = false
     if (slot % 2 === 0) {
-      const next = this.pendingChord
+      // Start on the selected cue even if the user pinches during startup.
+      const pending =
+        this.step === 0 && this.pendingChord?.cue !== undefined
+          ? undefined
+          : this.pendingChord
+      const next = pending?.chord
       if (next && !sameChord(this.chord, next)) {
-        bassChange = this.chord.bass !== undefined || next.bass !== undefined
+        bassChange =
+          pending?.cue !== undefined ||
+          this.chord.bass !== undefined ||
+          next.bass !== undefined
         this.guitar.damp(time)
         this.chord = next
         // Keep the sounding chord as well as future changes inside Tone's
@@ -351,8 +364,13 @@ export class Accompaniment {
         this.soloGuitar?.damp(time)
         this.pitches = guitarVoicing(next)
       }
-      this.pendingChord = undefined
+      if (pending) {
+        this.soundingCue = pending.cue
+        this.pendingChord = undefined
+      }
       const state = {
+        // Repeat the position so a skipped draw frame cannot strand a request.
+        cue: this.soundingCue,
         beat: slot / 2 + 1,
         bar: Math.floor(this.step / 8) + 1,
         chord: this.chord,
@@ -405,7 +423,7 @@ export class Accompaniment {
     if (transition) playTransition(transition, slot % 2, part)
     else if (fill) playFill(fill, slot % 2, part)
     else playPattern(this.style, section, slot, part)
-    // A slash change can land on a treble-only beat or even a rest.
+    // A score or slash change can land on a treble-only beat or even a rest.
     if (bassChange && !soundedBass) part.pick('root', 0.58)
   }
 

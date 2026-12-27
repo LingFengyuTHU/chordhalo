@@ -7,6 +7,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "test:scan": "npm run build && node tests/score.browser.mjs",
     "test:library": "npm run build && node tests/library.browser.mjs",
+    "test:follow": "npm run build && node tests/follow.browser.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1"

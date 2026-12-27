@@ -1,9 +1,12 @@
 import { parseLyrics } from './lyrics'
 import { LyricDisplay } from './lyric-display'
+import { FollowScore } from './follow'
 
 export type PerformanceMode = 'auto' | 'manual'
 type Scroll = 'auto' | 'hand' | 'timed'
 export type LyricOptions = {
+  follow?: boolean
+  showChords?: boolean
   layout: 'single' | 'free'
   scroll: Scroll
   rate: number
@@ -12,6 +15,17 @@ type Direction = -1 | 1
 
 export class SongLyrics {
   private song = parseLyrics('')
+  score = new FollowScore(this.song.lines)
+  private preferFollow = false
+  get following() {
+    return this.preferFollow && this.mode === 'auto' && this.score.available
+  }
+  get lines() {
+    return this.song.lines
+  }
+  get line() {
+    return this.index
+  }
   private index = 0
   private mode: PerformanceMode = 'auto'
   private transportStart: number | null = null
@@ -73,13 +87,15 @@ export class SongLyrics {
       this.song.lines,
       this.index,
       this.layout.value === 'free' ? 'free' : 'single',
+      this.following ? this.score : undefined,
     )
   }
   private sync() {
     clearInterval(this.timer)
     this.timer = 0
     this.tools.hidden = this.song.lines.length === 0
-    const hideRail = this.tools.hidden || this.strategy !== 'hand'
+    const hideRail =
+      this.tools.hidden || this.following || this.strategy !== 'hand'
     const boundsChanged = hideRail !== this.rail.hidden
     this.rail.hidden = hideRail
     this.rail.parentElement!.classList.toggle(
@@ -88,8 +104,9 @@ export class SongLyrics {
     )
     this.clearPoint()
     document.getElementById('scroll-select-wrap')!.hidden =
-      this.mode === 'manual'
-    document.getElementById('speed-wrap')!.hidden = this.strategy !== 'auto'
+      this.mode === 'manual' || this.following
+    document.getElementById('speed-wrap')!.hidden =
+      this.following || this.strategy !== 'auto'
     this.toggle.hidden = this.mode !== 'manual'
     this.toggle.textContent = this.scrolling
       ? '暂停滚词'
@@ -99,7 +116,12 @@ export class SongLyrics {
     this.toggle.setAttribute('aria-pressed', String(this.scrolling))
     const playing =
       this.mode === 'manual' ? this.scrolling : this.transportStart !== null
-    if (!this.tools.hidden && playing && this.strategy !== 'hand') {
+    if (
+      !this.following &&
+      !this.tools.hidden &&
+      playing &&
+      this.strategy !== 'hand'
+    ) {
       this.lastTick = performance.now()
       this.timer = window.setInterval(() => this.tick(), 100)
       this.tick()
@@ -142,6 +164,9 @@ export class SongLyrics {
 
   settings(): LyricOptions {
     return {
+      follow: this.preferFollow,
+      showChords:
+        document.querySelector<HTMLInputElement>('#show-chords')!.checked,
       layout: this.layout.value === 'single' ? 'single' : 'free',
       scroll: this.scroll.value as Scroll,
       rate: this.linesPerMinute,
@@ -151,8 +176,13 @@ export class SongLyrics {
     if (!options && text === this.source) return
     this.source = text
     this.song = parseLyrics(text)
+    this.score = new FollowScore(this.song.lines)
+    this.preferFollow = !!options?.follow && this.score.available
+    document.querySelector<HTMLInputElement>('#show-chords')!.checked =
+      options?.showChords !== false
     this.scrolling = false
     this.index = 0
+    if (this.following) this.index = this.score.cues[0].line
     this.fraction = 0
     const lrc = document.querySelector<HTMLOptionElement>('#lrc-option')!
     lrc.disabled = lrc.hidden = !this.song.timed
@@ -171,6 +201,7 @@ export class SongLyrics {
   }
   setMode(mode: PerformanceMode) {
     this.mode = mode
+    if (this.following) this.index = this.score.cues[this.score.current].line
     this.transportStart = null
     this.scrolling = false
     this.fraction = 0
@@ -178,9 +209,21 @@ export class SongLyrics {
   }
   setTransport(start: number | null) {
     this.transportStart = start
-    if (start !== null && this.strategy !== 'hand') this.index = 0
+    if (!this.following && start !== null && this.strategy !== 'hand')
+      this.index = 0
     this.fraction = 0
     this.sync()
+  }
+  setFollowing(enabled: boolean) {
+    this.preferFollow = enabled && this.score.available
+    this.score.pending = null
+    if (this.following) this.index = this.score.cues[this.score.current].line
+    this.sync()
+  }
+  showPosition(line = this.score.cues[this.score.current].line) {
+    if (!this.following) return
+    this.index = line
+    this.render()
   }
   move(direction: Direction): boolean {
     if (!this.song.lines.length || this.strategy === 'timed') return false

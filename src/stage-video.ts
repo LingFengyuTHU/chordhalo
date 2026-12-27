@@ -195,13 +195,14 @@ export async function captureStage(stage: HTMLElement, onError: () => void) {
       const r = svg.getBoundingClientRect()
       // Match the SVG's default xMidYMid meet scaling in a non-square viewport.
       const side = Math.min(r.width, r.height)
-      overlay.drawImage(
-        wheel,
-        r.left - bounds.left + (r.width - side) / 2,
-        r.top - bounds.top + (r.height - side) / 2,
-        side,
-        side,
-      )
+      if (side > 0)
+        overlay.drawImage(
+          wheel,
+          r.left - bounds.left + (r.width - side) / 2,
+          r.top - bounds.top + (r.height - side) / 2,
+          side,
+          side,
+        )
       for (const label of labels) textLayer(overlay, label, bounds)
       dirty = false
     }

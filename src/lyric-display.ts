@@ -1,18 +1,23 @@
 import './lyric-display.css'
 import type { Lyric } from './lyrics'
+import type { FollowScore } from './follow'
 
 export type LyricDisplayMode = 'single' | 'free'
 type Rect = { x: number; y: number; width: number; height: number }
 type Grip = 'move' | 'resize'
 
 const storageKey = 'chordhalo.lyricFrame.v1'
+const followKey = 'chordhalo.followFrame.v1'
+const followRect: Rect = { x: 0.085, y: 0.405, width: 0.83, height: 0.46 }
 const initialRect: Rect = { x: 0.54, y: 0.5, width: 0.43, height: 0.36 }
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value))
 
-function loadRect(): Rect {
+function loadRect(follow = false): Rect {
   try {
-    const rect = JSON.parse(localStorage.getItem(storageKey) || 'null')
+    const rect = JSON.parse(
+      localStorage.getItem(follow ? followKey : storageKey) || 'null',
+    )
     if (
       rect &&
       Object.keys(initialRect).every((key) => Number.isFinite(rect[key]))
@@ -21,7 +26,7 @@ function loadRect(): Rect {
   } catch {
     /* Storage can be disabled. */
   }
-  return { ...initialRect }
+  return { ...(follow ? followRect : initialRect) }
 }
 
 function grip(kind: Grip, label: string) {
@@ -35,7 +40,12 @@ function grip(kind: Grip, label: string) {
 
 // Keep each chord with its syllable across line wraps. Never interpret an
 // imported lyric or chord as HTML.
-export function renderLine(container: HTMLElement, line?: Lyric) {
+export function renderLine(
+  container: HTMLElement,
+  line?: Lyric,
+  score?: FollowScore,
+  row = 0,
+) {
   container.replaceChildren()
   if (!line) return
   const { text, chords } = line
@@ -43,9 +53,17 @@ export function renderLine(container: HTMLElement, line?: Lyric) {
   for (const [i, chord] of chords.entries()) {
     const run = document.createElement('span')
     run.className = 'chord-run'
-    const symbol = document.createElement('span')
+    const cue = score?.positions[row]?.[i]
+    const symbol = document.createElement(cue === undefined ? 'span' : 'button')
     symbol.className = 'chord-symbol'
     symbol.textContent = chord.name
+    if (score && cue !== undefined) {
+      symbol.dataset.cue = String(cue)
+      symbol.title = '跳到第 ' + (cue + 1) + ' 个和弦'
+      if (cue === score.current) symbol.setAttribute('aria-current', 'step')
+      if (cue === score.pending) symbol.classList.add('cue-pending')
+      else if (cue === score.current + 1) symbol.classList.add('cue-next')
+    }
     const words = text.slice(chord.offset, chords[i + 1]?.offset)
     run.append(symbol, words || (text ? '\u200b' : ''))
     container.append(run)
@@ -58,6 +76,7 @@ export class LyricDisplay {
   private index = -1
   private mode: LyricDisplayMode = 'single'
   private relative = loadRect()
+  private score?: FollowScore
   private preceding = document.createElement('div')
   private current = document.createElement('div')
   private following = document.createElement('div')
@@ -81,13 +100,23 @@ export class LyricDisplay {
     this.observer.observe(this.stage)
   }
 
-  render(lines: readonly Lyric[], activeIndex: number, mode: LyricDisplayMode) {
+  render(
+    lines: readonly Lyric[],
+    activeIndex: number,
+    mode: LyricDisplayMode,
+    score?: FollowScore,
+  ) {
     if (
+      !score &&
+      !this.score &&
       this.lines === lines &&
       this.index === activeIndex &&
       this.mode === mode
     )
       return
+    if (Boolean(this.score) !== Boolean(score))
+      this.relative = loadRect(!!score)
+    this.score = score
     this.lines = lines
     this.index = activeIndex
     this.mode = mode
@@ -99,11 +128,11 @@ export class LyricDisplay {
       this.box.style.removeProperty('top')
       this.box.style.removeProperty('width')
       this.box.style.removeProperty('height')
-      renderLine(this.box, line)
+      renderLine(this.box, line, score, activeIndex)
     } else if (!this.box.hidden) {
       if (this.content.parentElement !== this.box)
         this.box.replaceChildren(this.content, this.move, this.resize)
-      renderLine(this.current, line)
+      renderLine(this.current, line, score, activeIndex)
       this.layout()
     }
   }
@@ -183,7 +212,7 @@ export class LyricDisplay {
       const entry = this.lines[i]
       if (!entry.text && !entry.chords.length) continue
       const line = document.createElement('div')
-      renderLine(line, entry)
+      renderLine(line, entry, this.score, i)
       if (direction === -1) container.prepend(line)
       else container.append(line)
       used += line.getBoundingClientRect().height
@@ -222,7 +251,10 @@ export class LyricDisplay {
 
   private save() {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(this.relative))
+      localStorage.setItem(
+        this.score ? followKey : storageKey,
+        JSON.stringify(this.relative),
+      )
     } catch {
       /* optional */
     }

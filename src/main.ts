@@ -1,4 +1,5 @@
 import './style.css'
+import './follow.css'
 import { Accompaniment, type Section, type Style } from './music'
 import {
   sameChord as same,
@@ -118,18 +119,41 @@ let lyricText = ''
 let songId: string | undefined
 let songName = ''
 let firstBeat = true
+let pinchState = 'absent'
+const currentChord = () =>
+  songLyrics.following
+    ? songLyrics.score.cues[songLyrics.score.current].chord
+    : chords()[active]
 const notice = (text: string) => {
   el('notice').textContent = text
 }
 const music = new Accompaniment((s) => {
   if (!running) return
-  const all = chords()
-  if (queued !== null && same(all[queued], s.chord)) {
-    active = queued
-    queued = null
-  } else if (!same(all[active], s.chord)) {
-    const i = all.findIndex((c) => same(c, s.chord))
-    if (i >= 0) active = i
+  if (songLyrics.following) {
+    if (songLyrics.score.acknowledge(s.cue)) {
+      songLyrics.showPosition()
+      stage
+        .querySelector('.stage-read')!
+        .getAnimations()
+        .forEach((a) => a.cancel())
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        stage.querySelector('.stage-read')!.animate(
+          [
+            { translate: '12px 0', opacity: 0.7 },
+            { translate: '0 0', opacity: 1 },
+          ],
+          { duration: 170 },
+        )
+    }
+  } else {
+    const all = chords()
+    if (queued !== null && same(all[queued], s.chord)) {
+      active = queued
+      queued = null
+    } else if (!same(all[active], s.chord)) {
+      const i = all.findIndex((c) => same(c, s.chord))
+      if (i >= 0) active = i
+    }
   }
   section = s.section
   if (queuedSection === section && sectionBar !== null && s.bar >= sectionBar) {
@@ -148,31 +172,81 @@ const music = new Accompaniment((s) => {
   }
   el('bar').textContent = `第 ${s.bar} 小节 · ${s.beat}/4`
   document
-    .querySelectorAll('.beat-group i')
-    .forEach((b, i) => b.classList.toggle('active', i === s.beat - 1))
+    .querySelectorAll('.beat-group i,.follow-beats i')
+    .forEach((b, i) => b.classList.toggle('active', i % 4 === s.beat - 1))
   refresh()
 })
 setupRecording(stage, music)
 function refresh() {
-  const current = chords()[active]
+  const current = currentChord()
+  const { following, score } = songLyrics
+  stage.classList.toggle('following', following)
+  el('follow-switch').hidden = preferences.mode !== 'auto' || !score.available
+  button('free-play').setAttribute('aria-pressed', String(!following))
+  button('follow-play').setAttribute('aria-pressed', String(following))
+  button('free-play').disabled = button('follow-play').disabled = loading
+  el('follow-nav').hidden = el('show-chords-wrap').hidden = !following
+  el('wheel-wrap').hidden =
+    el('edit').hidden =
+    el('tonality').hidden =
+      following
+  el('wheel-pages').hidden = following || palette.slots.length <= pageSize
+  document.querySelector<HTMLElement>('.wheel-control')!.hidden = following
+  stage.querySelector<HTMLElement>('.stage-read')!.hidden =
+    following && !input('show-chords').checked
+  stage.querySelector<HTMLElement>('.upcoming')!.hidden =
+    stage.querySelector<HTMLElement>('.follow-beats')!.hidden = !following
+  button('fit-wheel').hidden = following || !score.available
   el('current').textContent = chordLabel(current)
   el('current').style.fontSize =
     Math.min(8, 45 / chordLabel(current).length) + 'cqw'
-  el('current-name').textContent =
-    degreeLabel(palette.slots[active]) +
-    ' · ' +
-    types[current.quality][0] +
-    '和弦'
-  el('pending').textContent =
-    queued === null
-      ? running
-        ? phrase || section + ' 段演奏中'
-        : preferences.mode === 'manual'
-          ? '张掌扫弦'
-          : '等待开始'
-      : '下一拍 · ' + chordLabel(chords()[queued])
-  el('stage-key').textContent =
-    notes[palette.key] + (palette.mode === 'major' ? ' 大调' : ' 小调')
+  if (following) {
+    const index = score.current
+    const pending = score.pending
+    for (const [id, n] of [
+      ['next-chord', 1],
+      ['later-chord', 2],
+    ] as const) {
+      const item = score.cues[index + n]
+      const label = item ? chordLabel(item.chord) : '—'
+      el(id).textContent = label
+      el(id).style.fontSize =
+        Math.min(n === 1 ? 5.2 : 4, 34 / label.length) + 'cqw'
+    }
+    el('pending').textContent =
+      pending !== null
+        ? '下一拍 · ' + chordLabel(score.cues[pending].chord)
+        : index === score.cues.length - 1
+          ? '已到最后一个和弦'
+          : running
+            ? phrase || section + ' 段演奏中'
+            : '等待开始'
+    el('stage-key').textContent =
+      '跟谱弹唱 · ' + (index + 1) + ' / ' + score.cues.length
+    stage.classList.toggle('reserved', pending !== null)
+    button('previous-cue').disabled = loading || index === 0 || pending !== null
+    button('next-cue').disabled =
+      loading || index === score.cues.length - 1 || pending !== null
+    button('locate-cue').disabled = loading || pending !== null
+  } else {
+    stage.classList.remove('reserved')
+    el('current-name').textContent =
+      degreeLabel(palette.slots[active]) +
+      ' · ' +
+      types[current.quality][0] +
+      '和弦'
+    el('pending').textContent =
+      queued === null
+        ? running
+          ? phrase || section + ' 段演奏中'
+          : preferences.mode === 'manual'
+            ? '张掌扫弦'
+            : '等待开始'
+        : '下一拍 · ' + chordLabel(chords()[queued])
+    el('stage-key').textContent =
+      notes[palette.key] + (palette.mode === 'major' ? ' 大调' : ' 小调')
+  }
+  showInput()
   el('stage-state').textContent = loading
     ? '吉他音源加载中'
     : running
@@ -209,7 +283,9 @@ function refresh() {
   el('mode-hint').textContent =
     preferences.mode === 'manual'
       ? '左手选和弦，右手收拢再张开扫弦。'
-      : '左手指向和弦，下一拍切换。'
+      : following
+        ? '左手拇指和食指捏合一次，下一拍换和弦。松开后可再次捏合。'
+        : '左手指向和弦，下一拍切换。'
   button('play').textContent =
     preferences.mode === 'manual'
       ? '♫　扫弦一次'
@@ -250,8 +326,97 @@ function showPage(page: number) {
 }
 button('prev-wheel').onclick = () => showPage(offset / pageSize - 1)
 button('next-wheel').onclick = () => showPage(offset / pageSize + 1)
+function showInput(state?: 'absent' | 'ready' | 'release') {
+  if (state) pinchState = state
+  if (!cameraActive || !songLyrics.following) pinchState = 'absent'
+  const label = !songLyrics.following
+    ? cameraActive
+      ? '手势已开启'
+      : '键盘 / 鼠标'
+    : !cameraActive
+      ? '← → 切换和弦'
+      : !running
+        ? '准备跟谱'
+        : songLyrics.score.pending !== null
+          ? '已预约'
+          : pinchState === 'ready'
+            ? '捏合换和弦'
+            : pinchState === 'release'
+              ? '松开手指'
+              : '等待左手'
+  if (el('input-state').textContent !== label)
+    el('input-state').textContent = label
+}
+function setControl(follow: boolean) {
+  if (loading || follow === songLyrics.following) return
+  stopPlayback()
+  songLyrics.setFollowing(follow)
+  pointer(null)
+  effects.clear()
+  showInput('absent')
+  refresh()
+}
+button('free-play').onclick = () => setControl(false)
+button('follow-play').onclick = () => setControl(true)
+input('show-chords').onchange = refresh
+function requestCue(index: number) {
+  const score = songLyrics.score
+  if (!songLyrics.following || loading || !score.request(index, running))
+    return false
+  if (running) music.queueChord(score.cues[index].chord, index)
+  songLyrics.showPosition(running ? songLyrics.line : undefined)
+  refresh()
+  return true
+}
+function seekLine(line: number) {
+  if (
+    !songLyrics.following ||
+    loading ||
+    songLyrics.score.pending !== null ||
+    !songLyrics.lines[line]
+  )
+    return
+  const index = songLyrics.score.firstOnLine(line)
+  if (index !== undefined) requestCue(index)
+  else songLyrics.showPosition(line)
+}
+button('previous-cue').onclick = () => requestCue(songLyrics.score.current - 1)
+button('next-cue').onclick = () => requestCue(songLyrics.score.current + 1)
+el('lyrics-line').onclick = (e) => {
+  const target = (e.target as Element).closest<HTMLElement>('[data-cue]')
+  if (target) requestCue(Number(target.dataset.cue))
+}
+button('locate-cue').onclick = () => {
+  openDialog('定位到曲谱')
+  const list = document.createElement('div')
+  list.className = 'cue-list'
+  songLyrics.lines.forEach((line, i) => {
+    const item = document.createElement('div')
+    item.dataset.line = String(i)
+    const number = document.createElement('button')
+    number.textContent = String(i + 1)
+    number.title = '定位到第 ' + (i + 1) + ' 行'
+    const lyrics = document.createElement('div')
+    renderLine(lyrics, line, songLyrics.score, i)
+    item.append(number, lyrics)
+    list.append(item)
+  })
+  list.onclick = (e) => {
+    const target = e.target as Element
+    const cue = target.closest<HTMLElement>('[data-cue]')
+    const row = target.closest<HTMLElement>('[data-line]')
+    if (!row) return
+    if (cue) requestCue(Number(cue.dataset.cue))
+    else seekLine(Number(row.dataset.line))
+    dialog.close()
+  }
+  body.innerHTML =
+    '<p class="editor-hint">点和弦定位，点歌词跳到该行。演奏中将在下一拍切换。</p>'
+  body.append(list)
+  list.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' })
+}
 function choose(i: number) {
-  if (!palette.slots[i] || loading) return
+  if (songLyrics.following || !palette.slots[i] || loading) return
   if (running) {
     queued = i
     music.queueChord(chords()[i])
@@ -284,7 +449,10 @@ function fill(fromPalm = false) {
 }
 function stopPlayback() {
   music.stop()
+  songLyrics.score.pending = null
+  camera?.resetGestures()
   running = false
+  showInput('absent')
   queued = null
   queuedSection = null
   sectionBar = null
@@ -294,7 +462,7 @@ function stopPlayback() {
   songLyrics.setTransport(null)
   el('bar').textContent = '4/4 拍'
   document
-    .querySelectorAll('.beat-group i')
+    .querySelectorAll('.beat-group i,.follow-beats i')
     .forEach((b) => b.classList.remove('active'))
   refresh()
 }
@@ -310,7 +478,7 @@ select('performance-mode').onchange = () => {
   stopPlayback()
   preferences.mode = select('performance-mode').value as PerformanceMode
   songLyrics.setMode(preferences.mode)
-  camera?.resetRightHand()
+  camera?.resetGestures()
   effects.clear()
   if (preferences.mode === 'manual' && cameraActive) primeStrum()
   showPreferences()
@@ -329,13 +497,14 @@ async function play() {
     return
   }
   loading = true
+  camera?.resetGestures()
   refresh()
   notice('')
   firstBeat = true
   try {
     music.setVolume(+input('volume').value / 100)
     await music.start({
-      chord: chords()[active],
+      chord: currentChord(),
       bpm: +input('bpm').value,
       style: select('style').value as Style,
       section,
@@ -422,7 +591,7 @@ function stagePoint(p: Point | null): Point | null {
   }
 }
 function pointer(p: Point | null) {
-  const location = stagePoint(p)
+  const location = songLyrics.following ? null : stagePoint(p)
   updateTrail('left', location)
   if (!location) {
     finger.hidden = true
@@ -469,7 +638,7 @@ function cameraOff() {
   effects.clear()
   songLyrics.clearPoint()
   button('camera').textContent = '◎ 开启摄像头'
-  el('input-state').textContent = '键盘 / 鼠标'
+  showInput()
 }
 function primeStrum() {
   music.setVolume(+input('volume').value / 100)
@@ -490,6 +659,24 @@ button('camera').onclick = async () => {
   try {
     const { HandCamera } = await import('./hands')
     camera = new HandCamera(video, {
+      control: () =>
+        modalOpen() || loading
+          ? 'blocked'
+          : songLyrics.following
+            ? 'follow'
+            : preferences.mode,
+      onPinch: (p, ready, fired) => {
+        const point = stagePoint(p)
+        updateTrail('left', point)
+        showInput(point ? (ready ? 'ready' : 'release') : 'absent')
+        if (
+          fired &&
+          point &&
+          running &&
+          requestCue(songLyrics.score.current + 1)
+        )
+          effects.burst('pinch', point)
+      },
       onPointer: pointer,
       onRightPointer: (p, pointing) => {
         if (modalOpen()) return true
@@ -504,9 +691,9 @@ button('camera').onclick = async () => {
       onGesture: (gesture) => {
         if (modalOpen() || loading) return
         if (gesture === 'palm') {
-          effectAt('palm', rightPoint)
           if (preferences.mode === 'manual') void strum()
           else fill(true)
+          effectAt('palm', rightPoint)
         } else if (gesture === 'v' && preferences.mode === 'auto') {
           chooseSection(
             (queuedSection ?? section) === 'A' ? 'B' : 'A',
@@ -522,13 +709,15 @@ button('camera').onclick = async () => {
     await camera.start()
     cameraActive = true
     b.textContent = '◎ 关闭摄像头'
-    el('input-state').textContent = '手势已开启'
+    showInput()
   } catch (err) {
     cameraOff()
     notice(
       '摄像头未开启。' +
         (err instanceof Error ? err.message : String(err)) +
-        '　可继续用数字键演奏。',
+        (songLyrics.following
+          ? '　可继续用左右方向键跟谱。'
+          : '　可继续用数字键演奏。'),
     )
   } finally {
     b.disabled = false
@@ -541,6 +730,7 @@ button('dismiss-tip').onclick = () => {
   button('help').focus()
 }
 function openDialog(title: string) {
+  camera?.resetGestures()
   el('help-tip').hidden = true
   clearTimeout(tipTimer)
   el('dialog-title').textContent = title
@@ -553,6 +743,7 @@ button('help').onclick = () => {
   openDialog('演奏指南')
   body.innerHTML = `<dl class="guide-list">
     <dt>自动伴奏</dt><dd>选好调、速度和节奏型后点击「开始伴奏」。左手食指停在色环上，下一拍换和弦。右手比 V 预约切段，收拢再张掌预约一次随机加花。</dd>
+    <dt>跟谱弹唱</dt><dd>导入带和弦的歌词后选「跟谱弹唱」。开始伴奏，左手在画面左侧，拇指和食指先分开再捏合，下一拍换和弦。每次捏合后松开。← → 换和弦，↑ ↓ 换行，也可点歌词上的和弦或「定位」跳转。</dd>
     <dt>手动扫弦</dt><dd>左手选中的和弦立即生效。右手每收拢再张开一次，就扫一次弦。也可以点击「扫弦一次」，或用数字键选和弦、空格扫弦。</dd>
     <dt>和弦歌词</dt><dd>从「歌词与画面」导入 TXT、LRC 或 ChordPro，也可点「图片识谱」识别并拖动和弦校对。把 [Am7] 写在要换和弦的字前面，金色和弦会显示在歌词上方。自由选区左上角可拖动，右下角可缩放。</dd>
     <dt>配环与曲库</dt><dd>导入时可勾选「按谱配环」，也可在停止伴奏后从右侧配环。G/B 的最低音是 B。超过 9 格可按 [ 和 ] 翻页，用数字键选本页和弦。点「保存到曲库」保存当前曲谱和设置，下次从顶部「个人曲库」载入。</dd>
@@ -696,7 +887,7 @@ function loadSong(entry: Entry) {
   notice('')
   stopPlayback()
   preferences.mode = entry.mode
-  camera?.resetRightHand()
+  camera?.resetGestures()
   effects.clear()
   if (entry.mode === 'manual' && cameraActive) primeStrum()
   showPreferences()
@@ -726,9 +917,7 @@ function setSong(
   songId = id
   el('song-name').textContent = name
   songLyrics.setText(text, options)
-  button('fit-wheel').hidden = !parseLyrics(text).lines.some(
-    (line) => line.chords.length,
-  )
+  refresh()
 }
 function library() {
   if (loading) return
@@ -768,6 +957,7 @@ function openLyrics(fit: boolean) {
     <div id="lyric-summary" role="status"></div>
     <div id="lyric-preview" hidden></div>
     <section id="fit-preview" hidden>
+      <label class="switch-label" id="import-follow-wrap"><input type="checkbox" id="import-follow">跟谱弹唱 · 左手捏合换和弦</label>
       <label class="switch-label"><input type="checkbox" id="auto-wheel">按谱配环<span id="fit-count"></span></label>
       <div id="fit-names"></div>
       <small id="fit-hint"></small>
@@ -778,6 +968,8 @@ function openLyrics(fit: boolean) {
     <div class="actions"><button class="primary" id="lyrics-apply">应用</button></div>`
   const area = el<HTMLTextAreaElement>('lyrics-text')
   const auto = input('auto-wheel')
+  const follow = input('import-follow')
+  follow.checked = songLyrics.following && !fit
   auto.checked = fit
   let filename: string | undefined
   const scan = button('scan-open')
@@ -789,6 +981,7 @@ function openLyrics(fit: boolean) {
         openScore((source, title, configure) => {
           filename = title
           auto.checked = configure
+          if (configure) follow.checked = false
           area.value = source
           updatePreview()
           button('lyrics-apply').click()
@@ -812,6 +1005,9 @@ function openLyrics(fit: boolean) {
     const pages = Math.ceil(count / pageSize)
     el('fit-preview').hidden = !sample
     auto.disabled = !count || running || loading
+    el('import-follow-wrap').hidden = preferences.mode !== 'auto' || !count
+    follow.disabled = auto.disabled || preferences.mode !== 'auto'
+    if (!count) follow.checked = false
     if (auto.disabled) auto.checked = false
     el('fit-count').textContent =
       count + ' 格' + (pages > 1 ? ' · ' + pages + ' 页' : '')
@@ -830,7 +1026,14 @@ function openLyrics(fit: boolean) {
     el('fit-warning').textContent = plan.unsupported.length
       ? '仅显示在歌词中，暂不支持演奏的和弦有 ' + plan.unsupported.join('、')
       : ''
-    button('lyrics-apply').textContent = auto.checked ? '应用并配环' : '应用'
+    if (follow.checked)
+      el('fit-hint').textContent =
+        '按原谱顺序演奏，重复和弦也会逐个推进。原和弦环保留。'
+    button('lyrics-apply').textContent = auto.checked
+      ? '应用并配环'
+      : follow.checked
+        ? '应用并跟谱'
+        : '应用'
     summary.textContent = sample
       ? [title, lines.length + ' 行', '演奏时由你控制换和弦']
           .filter(Boolean)
@@ -842,7 +1045,14 @@ function openLyrics(fit: boolean) {
   }
   area.value = lyricText
   area.oninput = updatePreview
-  auto.onchange = updatePreview
+  auto.onchange = () => {
+    if (auto.checked) follow.checked = false
+    updatePreview()
+  }
+  follow.onchange = () => {
+    if (follow.checked) auto.checked = false
+    updatePreview()
+  }
   updatePreview()
   select('filter').value = video.style.filter || 'none'
   const picker = input('lyrics-file')
@@ -875,7 +1085,10 @@ function openLyrics(fit: boolean) {
           song.lines[0]?.text.slice(0, 26) ||
           (song.lines.length ? '未命名曲谱' : '')
     notice('')
+    if (songLyrics.following && area.value !== lyricText) stopPlayback()
     setSong(area.value, name, existing ? songId : undefined)
+    if (!running && !loading && preferences.mode === 'auto')
+      setControl(follow.checked)
     if (auto.checked && !running && !loading && plan.chords.length)
       applyPalette(plan.palette)
     if (plan.unsupported.length)
@@ -894,11 +1107,29 @@ document.addEventListener('keydown', (e) => {
     (e.target as Element).closest('input,select,textarea')
   )
     return
+  if (
+    songLyrics.following &&
+    ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(e.key)
+  ) {
+    e.preventDefault()
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp')
+      seekLine(songLyrics.line + (e.key === 'ArrowDown' ? 1 : -1))
+    else
+      requestCue(
+        e.key === 'Home'
+          ? 0
+          : songLyrics.score.current + (e.key === 'ArrowRight' ? 1 : -1),
+      )
+    return
+  }
   if (/^[1-9]$/.test(e.key)) choose(offset + +e.key - 1)
   else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
-    if (palette.slots.length > pageSize)
+    if (!songLyrics.following && palette.slots.length > pageSize)
       showPage(offset / pageSize + (e.code === 'BracketLeft' ? -1 : 1))
-  } else if (e.code === 'Space' && !(e.target as Element).closest('button,a')) {
+  } else if (
+    e.code === 'Space' &&
+    (songLyrics.following || !(e.target as Element).closest('button,a'))
+  ) {
     e.preventDefault()
     void play()
   } else if (e.key.toLowerCase() === 'a' || e.key.toLowerCase() === 'b')

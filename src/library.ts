@@ -34,6 +34,9 @@ export function validEntry(data: unknown): data is Entry {
     (e.section === 'A' || e.section === 'B') &&
     (e.mode === 'manual' || e.mode === 'auto') &&
     (e.lyrics?.layout === 'free' || e.lyrics?.layout === 'single') &&
+    (e.lyrics.follow === undefined || typeof e.lyrics.follow === 'boolean') &&
+    (e.lyrics.showChords === undefined ||
+      typeof e.lyrics.showChords === 'boolean') &&
     ['auto', 'hand', 'timed'].includes(e.lyrics.scroll) &&
     Number.isInteger(e.lyrics.rate) &&
     e.lyrics.rate >= 4 &&
@@ -172,7 +175,8 @@ export function openLibrary(
         entry.palette.slots.length + ' 格',
         entry.mode === 'manual'
           ? '手动扫弦'
-          : (entry.style === 'strum' ? '轻快扫弦' : '民谣分解') +
+          : (entry.lyrics.follow ? '跟谱弹唱 · ' : '') +
+            (entry.style === 'strum' ? '轻快扫弦' : '民谣分解') +
             ' ' +
             entry.bpm +
             ' BPM',
