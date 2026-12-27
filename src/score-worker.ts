@@ -61,13 +61,17 @@ function decode(
   }
 }
 
+// A worker lives for one batch. Its pages share the same ONNX session.
+let recognizer: Awaited<ReturnType<typeof load>> | undefined
+
 async function recognize(image: ImageData, base: string) {
   const sheet = makeSheet(image.width, image.height, image.data)
   const { rows, staffCount } = findRows(sheet)
   const total = rows.reduce((n, r) => n + r.boxes.length, 0)
   if (!total) throw Error('未找到清晰的文字，请裁剪到谱面或手动输入。')
   if (total > 480) throw Error('图片中的小区域过多，请框选一部分再试。')
-  const { session, dict } = await load(base)
+  recognizer ??= await load(base)
+  const { session, dict } = recognizer
   const source = new OffscreenCanvas(sheet.width, sheet.height).getContext(
     '2d',
   )!

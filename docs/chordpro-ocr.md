@@ -14,11 +14,12 @@
 
 ## 实现与数据流
 
-- `src/score-editor.ts` 负责读取图片、裁剪和人工校对。单图最长边限制为 8192 像素，总像素上限为 1200 万，超出时等比缩小。单次识别最多 480 个文字区域。过长的截图建议分段识别，后续勾选「追加到末尾」。
+- `src/score-editor.ts` 每批最多处理 5 张图，支持多选、拖入、粘贴、加页、调序和逐页框选。顺序解码和识别，每页最长边限制为 8192 像素，总像素上限为 1200 万，超出时等比缩小。每页最多识别 480 个文字区域。超长截图可分段识别，后续勾选「追加到末尾」。
 - `src/score.ts` 用像素投影划分谱表、和弦和歌词区域。每行中的文字块独立送入识别器，避免把横跨整页的多个短和弦合并成一个词。
 - `src/score-worker.ts` 在 Web Worker 中使用 [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) 运行 [PP-OCRv5 mobile](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx)。模型、字典和 WASM 由同站点提供，首用时加载。浏览器本地处理图片，关闭窗口、停止或完成识别后终止 Worker。
 - 保留 CTC 解码的字符位置，按邻近字形匹配和弦，英文尽量吸附到词首。对疑似字符混淆、离歌词较远的和弦、低置信度文字打星。高置信度也可能出错，尤其要检查小字号的升降号、转位低音、英文连字符和空拍。
-- `src/lyrics.ts` 解析校对窗中的 [ChordPro](https://www.chordpro.org/chordpro/chordpro-introduction/) 行内和弦，所见草稿可直接导入弹唱台或导出 UTF-8 的 `.cho` 文件。校对窗仅保留当前原图，追加多页时应逐页校对。
+- 同一批次共用一个识别模型实例，逐页记录来源图片和行坐标。单页失败时提示页码，继续处理其余页。整批结束后一次写入草稿，全部失败或中途取消时保留原稿。点行号可以定位本批原图，重选图片前请先校对上一批。
+- `src/lyrics.ts` 解析校对窗中的 [ChordPro](https://www.chordpro.org/chordpro/chordpro-introduction/) 行内和弦，合并后的草稿可直接导入弹唱台或导出 UTF-8 的 `.cho` 文件。
 
 ## 验证
 
