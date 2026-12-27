@@ -1,6 +1,11 @@
-import type { Chord } from './music'
+import { type Chord, chordId, parseChord, suffix, types } from './chords.ts'
+import type { Lyric } from './lyrics'
+export { chordLabel } from './chords.ts'
 
-export type Slot = { degree: number; quality: Chord['quality'] }
+// Root and bass both move with the key. Old diatonic slots need no migration.
+export type Slot = Omit<Chord, 'root'> & { degree: number; alter?: 1 | -1 }
+export type Palette = { key: number; mode: Mode; slots: Slot[] }
+export const pageSize = 9
 export type Mode = 'major' | 'minor'
 export const notes = [
   'C',
@@ -16,24 +21,6 @@ export const notes = [
   'B♭',
   'B',
 ]
-export const qualities = {
-  maj: '大三',
-  min: '小三',
-  dim: '减三',
-  '7': '属七',
-  m7: '小七',
-  maj7: '大七',
-  sus4: '挂四',
-}
-const suffix = {
-  maj: '',
-  min: 'm',
-  dim: 'dim',
-  '7': '7',
-  m7: 'm7',
-  maj7: 'maj7',
-  sus4: 'sus4',
-}
 const intervals = {
   major: [0, 2, 4, 5, 7, 9, 11],
   minor: [0, 2, 3, 5, 7, 8, 10],
@@ -45,46 +32,112 @@ const defaults: Record<Mode, Chord['quality'][]> = {
 export function defaultSlots(mode: Mode): Slot[] {
   return defaults[mode].map((quality, degree) => ({ degree, quality }))
 }
+
+export const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
+export const relativeRoot = (slot: Slot, mode: Mode) =>
+  intervals[mode][slot.degree] + (slot.alter ?? 0)
+
 export function chordFor(slot: Slot, key: number, mode: Mode): Chord {
   return {
-    root: (key + intervals[mode][slot.degree]) % 12,
+    root: (key + relativeRoot(slot, mode) + 12) % 12,
     quality: slot.quality,
+    ...(slot.flat === undefined ? {} : { flat: slot.flat }),
+    ...(slot.bass === undefined ? {} : { bass: (slot.bass + key) % 12 }),
+    ...(slot.bassFlat === undefined ? {} : { bassFlat: slot.bassFlat }),
   }
 }
-export const chordLabel = (chord: Chord) =>
-  notes[chord.root] + suffix[chord.quality]
-export const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
-export function degreeLabel(slot: Slot) {
-  const base = roman[slot.degree]
-  if (slot.quality === 'min') return base.toLowerCase()
-  if (slot.quality === 'm7') return base.toLowerCase() + '7'
-  if (slot.quality === 'dim') return base.toLowerCase() + '°'
-  return base + suffix[slot.quality]
+
+export function slotFor(chord: Chord, key: number, mode: Mode): Slot {
+  const { root, bass, ...rest } = chord
+  const delta = (root - key + 12) % 12
+  const scale = intervals[mode]
+  const degree = scale.indexOf(delta)
+  const alter = chord.flat === false || delta === 11 ? 1 : -1
+  return {
+    ...rest,
+    ...(degree < 0
+      ? { degree: scale.indexOf((delta - alter + 12) % 12), alter }
+      : { degree }),
+    ...(bass === undefined ? {} : { bass: (bass - key + 12) % 12 }),
+  }
 }
-export function loadPalette(): { key: number; mode: Mode; slots: Slot[] } {
+export function degreeLabel(slot: Slot) {
+  const base =
+    (slot.alter === 1 ? '♯' : slot.alter === -1 ? '♭' : '') + roman[slot.degree]
+  const q = slot.quality
+  if (q === 'dim' || q === 'dim7')
+    return base.toLowerCase() + (q === 'dim' ? '°' : '°7')
+  if (q === 'm7b5') return base.toLowerCase() + 'ø7'
+  if (q.startsWith('m') && !q.startsWith('maj'))
+    return base.toLowerCase() + suffix(q).slice(1)
+  return base + suffix(q)
+}
+
+export function planPalette(
+  song: { lines: Lyric[]; key?: string },
+  current: Pick<Palette, 'key' | 'mode'>,
+) {
+  const hint = parseChord(song.key ?? '')
+  const palette: Palette = { key: current.key, mode: current.mode, slots: [] }
+  if (
+    hint &&
+    hint.bass === undefined &&
+    ['maj', 'min'].includes(hint.quality)
+  ) {
+    palette.key = hint.root
+    palette.mode = hint.quality === 'min' ? 'minor' : 'major'
+  }
+  const seen = new Set<string>()
+  const unsupported = new Set<string>()
+  const ordered: Chord[] = []
+  for (const { chords } of song.lines)
+    for (const { name } of chords) {
+      if (/^N\.?C\.?$/i.test(name)) continue
+      const chord = parseChord(name)
+      if (!chord) {
+        unsupported.add(name)
+        continue
+      }
+      const id = chordId(chord)
+      if (seen.has(id)) continue
+      seen.add(id)
+      palette.slots.push(slotFor(chord, palette.key, palette.mode))
+      ordered.push(chord)
+    }
+  return { palette, chords: ordered, unsupported: [...unsupported] }
+}
+
+const isPitch = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 12
+export function isPalette(value: unknown): value is Palette {
+  const p = value as Palette
+  return (
+    !!p &&
+    isPitch(p.key) &&
+    (p.mode === 'major' || p.mode === 'minor') &&
+    Array.isArray(p.slots) &&
+    p.slots.length >= 1 &&
+    p.slots.every(
+      (s: Slot) =>
+        s &&
+        Number.isInteger(s.degree) &&
+        s.degree >= 0 &&
+        s.degree <= 6 &&
+        (s.alter === undefined || s.alter === 1 || s.alter === -1) &&
+        (s.bass === undefined || isPitch(s.bass)) &&
+        (s.flat === undefined || typeof s.flat === 'boolean') &&
+        (s.bassFlat === undefined || typeof s.bassFlat === 'boolean') &&
+        typeof s.quality === 'string' &&
+        Object.hasOwn(types, s.quality),
+    )
+  )
+}
+export function loadPalette(): Palette {
   try {
     const saved = JSON.parse(
       localStorage.getItem('chordhalo.palette.v1') || 'null',
     )
-    if (
-      saved &&
-      Number.isInteger(saved.key) &&
-      saved.key >= 0 &&
-      saved.key < 12 &&
-      (saved.mode === 'major' || saved.mode === 'minor') &&
-      Array.isArray(saved.slots) &&
-      saved.slots.length >= 1 &&
-      saved.slots.length <= 9 &&
-      saved.slots.every(
-        (s: Slot) =>
-          s &&
-          Number.isInteger(s.degree) &&
-          s.degree >= 0 &&
-          s.degree <= 6 &&
-          Object.hasOwn(qualities, s.quality),
-      )
-    )
-      return saved
+    if (isPalette(saved)) return saved
   } catch {
     /* A fresh session can still be played when storage is unavailable. */
   }

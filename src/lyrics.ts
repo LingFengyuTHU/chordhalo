@@ -5,7 +5,7 @@ export type Lyric = { time: number; text: string; chords: ChordMark[] }
 
 const timestamp = /\[(\d+):(\d{2})(?:[.:](\d{1,3}))?\]/g
 export const chordName =
-  /^(?:[A-G](?:maj|min|dim|aug|sus|add|omit|no|alt|[Mm+°øΔ△#b♭♯(),/\d-])*|N\.?C\.?)(?:\/[A-G][#b♯♭]?)?$/
+  /^(?:[A-G](?:[Mm]aj|[Mm]in|dim|aug|sus|add|omit|no|alt|[Mm+°øΔ△#b♭♯(),/\d-])*|N\.?C\.?)(?:\/[A-G][#b♯♭]?)?$/
 
 export function parseLine(row: string): Lyric {
   const chords: ChordMark[] = []
@@ -29,6 +29,7 @@ export function parseLyrics(text: string) {
     timed: Lyric[] = []
   let inTab = false
   let title = ''
+  let key = ''
   for (const raw of text.split(/\r\n?|\n/)) {
     const row = raw.trim()
     if (!row || row.startsWith('#')) continue
@@ -38,6 +39,8 @@ export function parseLyrics(text: string) {
       if (/^(?:end_of_(?:tab|grid)|eot|eog)\b/i.test(directive)) inTab = false
       if (/^(?:title|t)\s*:/i.test(directive))
         title = directive.slice(directive.indexOf(':') + 1).trim()
+      if (!key && /^key\s*:/i.test(directive))
+        key = directive.slice(directive.indexOf(':') + 1).trim()
       continue
     }
     if (inTab) continue
@@ -52,5 +55,5 @@ export function parseLyrics(text: string) {
     } else if (line.text || line.chords.length) plain.push(line)
   }
   const lines = timed.length ? timed.sort((a, b) => a.time - b.time) : plain
-  return { title, timed: timed.length > 0, lines }
+  return { title, key, timed: timed.length > 0, lines }
 }

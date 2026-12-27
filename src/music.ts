@@ -15,8 +15,10 @@ import {
   type FillName,
 } from './guitar-arrangement'
 
-export type Quality = 'maj' | 'min' | 'dim' | '7' | 'm7' | 'maj7' | 'sus4'
-export type Chord = { root: number; quality: Quality }
+import { sameChord, type Chord } from './chords'
+import { guitarVoicing } from './voicing'
+export type { Quality, Chord } from './chords'
+export { guitarVoicing } from './voicing'
 export type Style = 'fingerpick' | 'strum'
 export type Section = 'A' | 'B'
 export type BeatState = {
@@ -33,50 +35,6 @@ type StartOptions = {
   bpm: number
   style: Style
   section?: Section
-}
-
-const tuning = [40, 45, 50, 55, 59, 64]
-const openShapes: Record<string, string> = {
-  '0maj': 'x32010',
-  '0maj7': 'x32000',
-  '0sus4': 'x33011',
-  '2maj': 'xx0232',
-  '2min': 'xx0231',
-  '27': 'xx0212',
-  '2m7': 'xx0211',
-  '2maj7': 'xx0222',
-  '2sus4': 'xx0233',
-  '7maj': '320003',
-  '77': '320001',
-  '11dim': 'x2x431',
-}
-const barreShapes: Record<Exclude<Quality, 'dim'>, [string, string]> = {
-  maj: ['022100', 'x02220'],
-  min: ['022000', 'x02210'],
-  '7': ['020100', 'x02020'],
-  m7: ['020000', 'x02010'],
-  maj7: ['021100', 'x02120'],
-  sus4: ['022200', 'x02230'],
-}
-
-// Start on the root, with one playable pitch per sounding guitar string.
-export function guitarVoicing(chord: Chord): number[] {
-  const root = ((chord.root % 12) + 12) % 12
-  const eFret = (root - 4 + 12) % 12
-  const aFret = (root - 9 + 12) % 12
-  const openShape = openShapes[root + chord.quality]
-  // Diminished shapes also voice strings 3, 2 and 1 for the picking pattern.
-  const shape =
-    openShape ??
-    (chord.quality === 'dim'
-      ? 'xx0131'
-      : barreShapes[chord.quality][eFret <= aFret ? 0 : 1])
-  const movableFret =
-    chord.quality === 'dim' ? (root - 2 + 12) % 12 : Math.min(eFret, aFret)
-  const capo = openShape ? 0 : movableFret
-  return Array.from(shape).flatMap((fret, i) =>
-    fret === 'x' ? [] : [tuning[i] + Number(fret) + capo],
-  )
 }
 
 const samples = [
@@ -374,12 +332,11 @@ export class Accompaniment {
     const slot = this.step % 8
     this.arrangement.advance(this.step)
     const { section, fill, transition } = this.arrangement
+    let bassChange = false
     if (slot % 2 === 0) {
       const next = this.pendingChord
-      if (
-        next &&
-        (this.chord.root !== next.root || this.chord.quality !== next.quality)
-      ) {
+      if (next && !sameChord(this.chord, next)) {
+        bassChange = this.chord.bass !== undefined || next.bass !== undefined
         this.guitar.damp(time)
         this.chord = next
         // Keep the sounding chord as well as future changes inside Tone's
@@ -408,17 +365,22 @@ export class Accompaniment {
         if (this.generation === session) this.onBeat(state)
       }, time)
     }
-    this.playGuitar(slot, time)
+    this.playGuitar(slot, time, bassChange)
     if (section === 'B') this.playRhythm(slot, time)
     this.step++
   }
 
-  private playGuitar(slot: number, time: number) {
+  private playGuitar(slot: number, time: number, bassChange: boolean) {
     const guitar = this.guitar!
     const eighth = 30 / this.bpm
+    let soundedBass = false
     const part: GuitarPart = {
       pick: (finger, velocity, offset = 0) => {
-        const string = stringIndex(finger, this.pitches)
+        const string =
+          finger === 'alternate' && this.chord.bass !== undefined
+            ? 0
+            : stringIndex(finger, this.pitches)
+        if (string === 0 && !offset) soundedBass = true
         guitar.pluck(
           string,
           this.pitches[string],
@@ -427,6 +389,7 @@ export class Accompaniment {
         )
       },
       strum: (up, velocity, offset = 0, short = false) => {
+        if (!up && !short && !offset) soundedBass = true
         guitar.strum(
           this.pitches,
           up,
@@ -442,6 +405,8 @@ export class Accompaniment {
     if (transition) playTransition(transition, slot % 2, part)
     else if (fill) playFill(fill, slot % 2, part)
     else playPattern(this.style, section, slot, part)
+    // A slash change can land on a treble-only beat or even a rest.
+    if (bassChange && !soundedBass) part.pick('root', 0.58)
   }
 
   private playRhythm(slot: number, time: number) {

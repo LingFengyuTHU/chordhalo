@@ -3,6 +3,11 @@ import { LyricDisplay } from './lyric-display'
 
 export type PerformanceMode = 'auto' | 'manual'
 type Scroll = 'auto' | 'hand' | 'timed'
+export type LyricOptions = {
+  layout: 'single' | 'free'
+  scroll: Scroll
+  rate: number
+}
 type Direction = -1 | 1
 
 export class SongLyrics {
@@ -135,8 +140,15 @@ export class SongLyrics {
     if (this.index !== previous) this.render()
   }
 
-  setText(text: string) {
-    if (text === this.source) return
+  settings(): LyricOptions {
+    return {
+      layout: this.layout.value === 'single' ? 'single' : 'free',
+      scroll: this.scroll.value as Scroll,
+      rate: this.linesPerMinute,
+    }
+  }
+  setText(text: string, options?: LyricOptions) {
+    if (!options && text === this.source) return
     this.source = text
     this.song = parseLyrics(text)
     this.scrolling = false
@@ -146,6 +158,15 @@ export class SongLyrics {
     lrc.disabled = lrc.hidden = !this.song.timed
     if (this.scroll.value !== 'hand')
       this.scroll.value = this.song.timed ? 'timed' : 'auto'
+    if (options) {
+      this.layout.value = options.layout
+      this.scroll.value =
+        options.scroll === 'timed' && !this.song.timed ? 'auto' : options.scroll
+      this.linesPerMinute = options.rate
+      this.rate.value = String(options.rate)
+      document.getElementById('lyric-rate-value')!.textContent =
+        options.rate + ' 行/分'
+    }
     this.sync()
   }
   setMode(mode: PerformanceMode) {

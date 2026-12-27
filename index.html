@@ -12,6 +12,7 @@
         ><span class="brandmark" aria-hidden="true">♬</span> 弦晕
         <i>ChordHalo</i></a
       >
+      <button id="library" class="quiet">个人曲库</button>
       <div class="help-location">
         <button id="help" class="quiet">演奏指南 <kbd>?</kbd></button>
         <div id="help-tip" role="status" hidden>
@@ -47,37 +48,89 @@
       </div>
       <p role="status" id="record-status" hidden></p>
       <div class="workspace">
-        <section class="stage" aria-label="和弦演奏区">
-          <video id="camera-view" muted playsinline></video>
-          <canvas id="particles" aria-hidden="true"></canvas>
-          <div class="stage-head">
-            <span
-              ><b class="lamp"></b><span id="stage-state">准备就绪</span></span
-            ><span id="stage-key">C 大调</span>
+        <div class="stage-column">
+          <section class="stage" aria-label="和弦演奏区">
+            <video id="camera-view" muted playsinline></video>
+            <canvas id="particles" aria-hidden="true"></canvas>
+            <div class="stage-head">
+              <span
+                ><b class="lamp"></b
+                ><span id="stage-state">准备就绪</span></span
+              ><span id="stage-key">C 大调</span>
+            </div>
+            <div id="wheel-wrap">
+              <svg id="wheel" viewBox="0 0 400 400" aria-label="和弦环"></svg>
+            </div>
+            <div class="stage-read">
+              <small>当前和弦</small><strong id="current">C</strong
+              ><span id="current-name">I · 主和弦</span>
+              <div class="pending" id="pending">等待开始</div>
+            </div>
+            <div id="lyrics-line" hidden></div>
+            <div id="lyric-rail" aria-label="歌词翻行区" hidden>
+              <button type="button" data-line="-1" aria-label="上一行歌词">
+                ▲
+              </button>
+              <button type="button" data-line="1" aria-label="下一行歌词">
+                ▼
+              </button>
+            </div>
+            <div id="finger" hidden></div>
+            <div class="stage-foot">
+              <span id="input-state">键盘 / 鼠标</span>
+              <div id="wheel-pages" hidden>
+                <button
+                  id="prev-wheel"
+                  class="glass"
+                  aria-label="上一页和弦"
+                  title="上一页 ["
+                >
+                  ‹
+                </button>
+                <span id="wheel-page" aria-live="polite"></span>
+                <button
+                  id="next-wheel"
+                  class="glass"
+                  aria-label="下一页和弦"
+                  title="下一页 ]"
+                >
+                  ›
+                </button>
+              </div>
+              <button id="edit" class="glass">编辑和弦环</button>
+            </div>
+          </section>
+          <div class="transport">
+            <button id="play" class="play">▶　开始伴奏</button>
+            <div class="beat-group" aria-label="拍点">
+              <i></i><i></i><i></i><i></i>
+            </div>
+            <span id="bar">4/4 拍</span
+            ><button class="lyrics-btn" id="lyrics-btn">歌词与画面</button>
           </div>
-          <div id="wheel-wrap">
-            <svg id="wheel" viewBox="0 0 400 400" aria-label="和弦环"></svg>
-          </div>
-          <div class="stage-read">
-            <small>当前和弦</small><strong id="current">C</strong
-            ><span id="current-name">I · 主和弦</span>
-            <div class="pending" id="pending">等待开始</div>
-          </div>
-          <div id="lyrics-line" hidden></div>
-          <div id="lyric-rail" aria-label="歌词翻行区" hidden>
-            <button type="button" data-line="-1" aria-label="上一行歌词">
-              ▲
-            </button>
-            <button type="button" data-line="1" aria-label="下一行歌词">
-              ▼
-            </button>
-          </div>
-          <div id="finger" hidden></div>
-          <div class="stage-foot">
-            <span id="input-state">键盘 / 鼠标</span
-            ><button id="edit" class="glass">编辑和弦环</button>
-          </div>
-        </section>
+          <section class="performance-options" aria-label="演奏偏好">
+            <label class="switch-label"
+              ><input
+                type="checkbox"
+                id="particles-enabled"
+                checked
+              />粒子特效</label
+            >
+            <div class="wheel-control">
+              <label for="transparency">色环透明度</label>
+              <input
+                type="range"
+                id="transparency"
+                min="0"
+                max="100"
+                step="1"
+                value="0"
+              />
+              <output id="transparency-value" for="transparency">0%</output>
+            </div>
+          </section>
+          <p role="status" id="notice"></p>
+        </div>
         <aside>
           <h2>伴奏设置</h2>
           <label for="performance-mode">演奏模式</label>
@@ -132,6 +185,11 @@
           <section id="lyric-tools" hidden>
             <hr />
             <h2>歌词</h2>
+            <div id="song-name"></div>
+            <div class="section-buttons song-actions">
+              <button id="fit-wheel" hidden>按谱配环</button>
+              <button id="save-song">保存到曲库</button>
+            </div>
             <div class="twocol">
               <div>
                 <label for="lyric-layout">显示位置</label
@@ -164,36 +222,6 @@
           </section>
         </aside>
       </div>
-      <div class="transport">
-        <button id="play" class="play">▶　开始伴奏</button>
-        <div class="beat-group" aria-label="拍点">
-          <i></i><i></i><i></i><i></i>
-        </div>
-        <span id="bar">4/4 拍</span
-        ><button class="lyrics-btn" id="lyrics-btn">歌词与画面</button>
-      </div>
-      <section class="performance-options" aria-label="演奏偏好">
-        <label class="switch-label"
-          ><input
-            type="checkbox"
-            id="particles-enabled"
-            checked
-          />粒子特效</label
-        >
-        <div class="wheel-control">
-          <label for="transparency">色环透明度</label>
-          <input
-            type="range"
-            id="transparency"
-            min="0"
-            max="100"
-            step="1"
-            value="0"
-          />
-          <output id="transparency-value" for="transparency">0%</output>
-        </div>
-      </section>
-      <p role="status" id="notice"></p>
     </main>
     <dialog id="dialog" aria-labelledby="dialog-title">
       <form method="dialog" class="dialog-head">

@@ -14,7 +14,12 @@ const colors = [
 ]
 const pt = (r: number, a: number) =>
   [200 + r * Math.sin(a), 200 - r * Math.cos(a)].join(',')
-export function drawWheel(svg: SVGSVGElement, slots: Slot[], chords: Chord[]) {
+export function drawWheel(
+  svg: SVGSVGElement,
+  slots: Slot[],
+  chords: Chord[],
+  offset = 0,
+) {
   const step = (Math.PI * 2) / slots.length
   const sectors = slots.map((slot, i) => {
     const angle = i * step
@@ -24,9 +29,10 @@ export function drawWheel(svg: SVGSVGElement, slots: Slot[], chords: Chord[]) {
     const path = `M${pt(166, lo)} A166,166 0 ${big},1 ${pt(166, hi)} L${pt(90, hi)} A90,90 0 ${big},0 ${pt(90, lo)} Z`
     const x = 200 + 129 * Math.sin(angle),
       y = 200 - 129 * Math.cos(angle)
-    const label = chordLabel(chords[i]),
+    const label = chordLabel(chords[offset + i]),
       degree = degreeLabel(slot)
-    return `<g tabindex="0" role="button" data-slot="${i}" aria-label="${degree} ${label}，数字键 ${i + 1}"><path class="segment" fill="${colors[i]}" d="${path}"/><text class="degree" x="${x}" y="${y - 11}">${degree}</text><text class="note" x="${x}" y="${y + 8}">${label}</text></g>`
+    const font = Math.min(20, 102 / label.length)
+    return `<g tabindex="0" role="button" data-slot="${offset + i}" aria-label="${degree} ${label}，数字键 ${i + 1}"><path class="segment" fill="${colors[i]}" d="${path}"/><text class="degree" style="font-size:${Math.min(12, 104 / degree.length)}px" x="${x}" y="${y - 11}">${degree}</text><text class="note" style="font-size:${font}px" x="${x}" y="${y + 8}">${label}</text></g>`
   })
   const ticks = Array.from(
     { length: 96 },

@@ -41,11 +41,15 @@ const template = `
   </div>
   <div class="scan-bar scan-footer">
     <span id="scan-status" role="status">识别在本机完成，图片不会上传。</span>
+    <label class="switch-label"><input type="checkbox" id="scan-wheel">按谱配环</label>
     <button id="scan-export" class="dialog-action" disabled>导出 ChordPro</button>
     <button id="scan-apply" class="primary" disabled>导入弹唱台</button>
   </div>`
 
-export function openScore(apply: (source: string) => void) {
+export function openScore(
+  apply: (source: string, title: string, fit: boolean) => void,
+  canFit = true,
+) {
   const modal = document.createElement('dialog')
   modal.id = 'score-dialog'
   modal.setAttribute('aria-labelledby', 'scan-title')
@@ -65,6 +69,9 @@ export function openScore(apply: (source: string) => void) {
     status = get('scan-status')
   const raw = get<HTMLTextAreaElement>('scan-text')
   const append = get<HTMLInputElement>('scan-append')
+  const wheel = get<HTMLInputElement>('scan-wheel')
+  wheel.disabled = !canFit
+  if (!canFit) wheel.parentElement!.title = '停止伴奏后可按谱配环'
   const form = get<HTMLFormElement>('scan-edit'),
     name = get<HTMLInputElement>('scan-name')
   let worker: Worker | undefined
@@ -500,7 +507,7 @@ export function openScore(apply: (source: string) => void) {
   }
   button('apply').onclick = () => {
     modal.close()
-    apply(raw.value.trim())
+    apply(raw.value.trim(), title, wheel.checked)
   }
   modal.onclose = () => {
     generation++

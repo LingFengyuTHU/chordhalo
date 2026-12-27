@@ -1,5 +1,12 @@
 import './style.css'
-import { Accompaniment, type Chord, type Section, type Style } from './music'
+import { Accompaniment, type Section, type Style } from './music'
+import {
+  sameChord as same,
+  types,
+  pitchName,
+  suffix,
+  type Quality,
+} from './chords'
 import type { HandCamera } from './hands'
 import {
   chordFor,
@@ -8,14 +15,18 @@ import {
   degreeLabel,
   loadPalette,
   notes,
-  qualities,
-  roman,
+  planPalette,
+  slotFor,
+  relativeRoot,
+  pageSize,
+  type Palette,
   type Mode,
   type Slot,
 } from './palette'
 import { drawWheel } from './wheel'
 import { SongLyrics, type PerformanceMode } from './song-lyrics'
 import { parseLyrics } from './lyrics'
+import { openLibrary, type Entry } from './library'
 import { renderLine } from './lyric-display'
 import { StageParticles } from './particles'
 import { setupRecording } from './recording'
@@ -89,8 +100,7 @@ showPreferences()
 const palette = loadPalette()
 const chords = () =>
   palette.slots.map((s) => chordFor(s, palette.key, palette.mode))
-const same = (a: Chord, b: Chord) =>
-  a.root === b.root && a.quality === b.quality
+let offset = 0
 let active = 0,
   queued: number | null = null,
   section: Section = 'A',
@@ -105,6 +115,8 @@ let camera: HandCamera | undefined,
 const songLyrics = new SongLyrics()
 songLyrics.setMode(preferences.mode)
 let lyricText = ''
+let songId: string | undefined
+let songName = ''
 let firstBeat = true
 const notice = (text: string) => {
   el('notice').textContent = text
@@ -144,10 +156,12 @@ setupRecording(stage, music)
 function refresh() {
   const current = chords()[active]
   el('current').textContent = chordLabel(current)
+  el('current').style.fontSize =
+    Math.min(8, 45 / chordLabel(current).length) + 'cqw'
   el('current-name').textContent =
     degreeLabel(palette.slots[active]) +
     ' · ' +
-    qualities[current.quality] +
+    types[current.quality][0] +
     '和弦'
   el('pending').textContent =
     queued === null
@@ -164,7 +178,8 @@ function refresh() {
     : running
       ? '伴奏进行中'
       : '准备就绪'
-  svg.querySelectorAll('[data-slot]').forEach((g, i) => {
+  svg.querySelectorAll<SVGGElement>('[data-slot]').forEach((g) => {
+    const i = Number(g.dataset.slot)
     g.classList.toggle('chosen', i === active)
     g.classList.toggle('queued', i === queued)
     g.setAttribute('aria-pressed', String(i === active))
@@ -186,8 +201,9 @@ function refresh() {
   button('fill').innerHTML = fillQueued
     ? '已预约加花'
     : '♫　短加花 <kbd>F</kbd>'
-  for (const id of ['key', 'mode', 'edit'])
+  for (const id of ['key', 'mode', 'edit', 'fit-wheel'])
     (el(id) as HTMLButtonElement).disabled = running || loading
+  button('library').disabled = button('save-song').disabled = loading
   button('play').disabled = loading
   select('performance-mode').disabled = loading
   el('mode-hint').textContent =
@@ -213,9 +229,27 @@ function save() {
 function redraw() {
   active = 0
   queued = null
-  drawWheel(svg, palette.slots, chords())
+  select('key').value = String(palette.key)
+  select('mode').value = palette.mode
+  showPage(0)
+}
+function showPage(page: number) {
+  resetHover()
+  const total = Math.ceil(palette.slots.length / pageSize)
+  const index = (page + total) % total
+  offset = index * pageSize
+  el('wheel-pages').hidden = total === 1
+  el('wheel-page').textContent = index + 1 + ' / ' + total
+  drawWheel(
+    svg,
+    palette.slots.slice(offset, offset + pageSize),
+    chords(),
+    offset,
+  )
   refresh()
 }
+button('prev-wheel').onclick = () => showPage(offset / pageSize - 1)
+button('next-wheel').onclick = () => showPage(offset / pageSize + 1)
 function choose(i: number) {
   if (!palette.slots[i] || loading) return
   if (running) {
@@ -408,10 +442,10 @@ function pointer(p: Point | null) {
   const dx = pos.x - 200,
     dy = pos.y - 200,
     r = Math.hypot(dx, dy),
-    n = palette.slots.length,
+    n = Math.min(pageSize, palette.slots.length - offset),
     step = (2 * Math.PI) / n
   const a = (Math.atan2(dx, -dy) + 2 * Math.PI) % (2 * Math.PI)
-  const i = Math.round(a / step) % n
+  const i = offset + (Math.round(a / step) % n)
   if (r < 90 || r > 166) {
     resetHover()
     return
@@ -521,6 +555,7 @@ button('help').onclick = () => {
     <dt>自动伴奏</dt><dd>选好调、速度和节奏型后点击「开始伴奏」。左手食指停在色环上，下一拍换和弦。右手比 V 预约切段，收拢再张掌预约一次随机加花。</dd>
     <dt>手动扫弦</dt><dd>左手选中的和弦立即生效。右手每收拢再张开一次，就扫一次弦。也可以点击「扫弦一次」，或用数字键选和弦、空格扫弦。</dd>
     <dt>和弦歌词</dt><dd>从「歌词与画面」导入 TXT、LRC 或 ChordPro，也可点「图片识谱」识别并拖动和弦校对。把 [Am7] 写在要换和弦的字前面，金色和弦会显示在歌词上方。自由选区左上角可拖动，右下角可缩放。</dd>
+    <dt>配环与曲库</dt><dd>导入时可勾选「按谱配环」，也可在停止伴奏后从右侧配环。G/B 的最低音是 B。超过 9 格可按 [ 和 ] 翻页，用数字键选本页和弦。点「保存到曲库」保存当前曲谱和设置，下次从顶部「个人曲库」载入。</dd>
     <dt>滚词与翻行</dt><dd>手动扫弦时点「开始滚词」，用右侧滑块调速。自动伴奏可选择「手动翻行」，用右手食指指向画面右侧窄条的上半或下半，每次一行。</dd>
     <dt>舞台录制</dt><dd>点「录制画面」开始，演奏结束后点「停止录制」预览并下载。默认只录舞台和伴奏，想录人声请先勾选麦克风，建议戴耳机。</dd>
     </dl><button id="guide-enter" class="primary guide-enter">回到弹唱台</button>`
@@ -538,48 +573,111 @@ button('edit').onclick = () => {
   openDialog('编辑和弦环')
   let draft = palette.slots.map((s) => ({ ...s }))
   function render() {
-    body.innerHTML =
-      '<p>按环上顺序设置各格的级数与和弦类型。</p>' +
-      draft
-        .map(
-          (s, i) =>
-            `<div class="editor-row"><select aria-label="第 ${i + 1} 格级数" data-degree="${i}">${roman.map((r, d) => `<option value="${d}" ${d === s.degree ? 'selected' : ''}>${r}</option>`).join('')}</select><select aria-label="第 ${i + 1} 格和弦类型" data-quality="${i}">${Object.entries(
-              qualities,
-            )
-              .map(
-                ([q, name]) =>
-                  `<option value="${q}" ${q === s.quality ? 'selected' : ''}>${name}</option>`,
-              )
-              .join(
-                '',
-              )}</select><button data-delete="${i}" aria-label="移除第 ${i + 1} 格" ${draft.length === 1 ? 'disabled' : ''}>移除</button></div>`,
+    body.innerHTML = `<p class="editor-hint">依次选择根音、和弦类型和低音。每页最多 ${pageSize} 格，超出后用 [ 和 ] 翻页。</p>
+    <div id="slots"></div>
+    <div class="actions"><button id="add" class="dialog-action">添加一格</button><button id="reset" class="dialog-action">恢复七级</button><button id="apply" class="primary">应用</button></div>`
+    const slots = el('slots')
+    draft.forEach((slot, i) => {
+      if (draft.length > pageSize && i % pageSize === 0) {
+        const heading = document.createElement('small')
+        heading.textContent = '第 ' + (i / pageSize + 1) + ' 页'
+        slots.append(heading)
+      }
+      const row = document.createElement('div')
+      row.className = 'editor-row'
+      const label = document.createElement('strong')
+      const update = () => {
+        label.textContent = chordLabel(
+          chordFor(draft[i], palette.key, palette.mode),
         )
-        .join('') +
-      '<div class="actions"><button id="add" class="dialog-action">添加一格</button><button id="reset" class="dialog-action">恢复七级</button><button id="apply" class="primary">应用</button></div>'
-    body
-      .querySelectorAll<HTMLSelectElement>('[data-degree]')
-      .forEach(
-        (e) =>
-          (e.onchange = () => (draft[+e.dataset.degree!].degree = +e.value)),
-      )
-    body
-      .querySelectorAll<HTMLSelectElement>('[data-quality]')
-      .forEach(
-        (e) =>
-          (e.onchange = () =>
-            (draft[+e.dataset.quality!].quality = e.value as Slot['quality'])),
-      )
-    body.querySelectorAll<HTMLButtonElement>('[data-delete]').forEach(
-      (e) =>
-        (e.onclick = () => {
-          draft.splice(+e.dataset.delete!, 1)
-          render()
-        }),
-    )
-    button('add').disabled = draft.length >= 9
+      }
+      update()
+      row.append(label)
+      const dropdown = (id: string, name: string) => {
+        const control = document.createElement('select')
+        control.dataset[id] = String(i)
+        control.setAttribute('aria-label', '第 ' + (i + 1) + ' 格' + name)
+        row.append(control)
+        return control
+      }
+      const root = dropdown('degree', '根音和级数')
+      const type = dropdown('quality', '和弦类型')
+      const bass = dropdown('bass', '低音')
+      bass.add(new Option('根音', ''))
+      const original = (relativeRoot(slot, palette.mode) + 12) % 12
+      for (let delta = 0; delta < 12; delta++) {
+        const pitch = (palette.key + delta) % 12
+        const position = slotFor(
+          {
+            root: pitch,
+            quality: 'maj',
+            flat: pitch === 6 ? false : undefined,
+          },
+          palette.key,
+          palette.mode,
+        )
+        const name =
+          delta === original ? pitchName(pitch, slot.flat) : pitchName(pitch)
+        const degree =
+          delta === original ? { ...slot, quality: 'maj' as const } : position
+        root.add(new Option(name + ' · ' + degreeLabel(degree), String(delta)))
+        bass.add(
+          new Option(
+            '/ ' +
+              pitchName(pitch, delta === slot.bass ? slot.bassFlat : undefined),
+            String(delta),
+          ),
+        )
+      }
+      root.value = String(original)
+      bass.value = slot.bass === undefined ? '' : String(slot.bass)
+      for (const q of Object.keys(types) as Quality[])
+        type.add(new Option((suffix(q) || 'maj') + ' · ' + types[q][0], q))
+      type.value = slot.quality
+      root.onchange = () => {
+        const pitch = (palette.key + Number(root.value)) % 12
+        draft[i] = slotFor(
+          {
+            ...chordFor(draft[i], palette.key, palette.mode),
+            root: pitch,
+            flat:
+              Number(root.value) === original
+                ? slot.flat
+                : pitch === 6
+                  ? false
+                  : undefined,
+          },
+          palette.key,
+          palette.mode,
+        )
+        update()
+      }
+      type.onchange = () => {
+        draft[i].quality = type.value as Quality
+        update()
+      }
+      bass.onchange = () => {
+        draft[i].bass = bass.value === '' ? undefined : Number(bass.value)
+        draft[i].bassFlat =
+          draft[i].bass === slot.bass ? slot.bassFlat : undefined
+        update()
+      }
+      const remove = document.createElement('button')
+      remove.dataset.delete = String(i)
+      remove.setAttribute('aria-label', '移除第 ' + (i + 1) + ' 格')
+      remove.textContent = '移除'
+      remove.disabled = draft.length === 1
+      remove.onclick = () => {
+        draft.splice(i, 1)
+        render()
+      }
+      row.append(remove)
+      slots.append(row)
+    })
     button('add').onclick = () => {
       draft.push({ degree: 0, quality: '7' })
       render()
+      button('add').scrollIntoView({ block: 'nearest' })
     }
     button('reset').onclick = () => {
       draft = defaultSlots(palette.mode)
@@ -594,7 +692,72 @@ button('edit').onclick = () => {
   }
   render()
 }
-button('lyrics-btn').onclick = () => {
+function loadSong(entry: Entry) {
+  notice('')
+  stopPlayback()
+  preferences.mode = entry.mode
+  camera?.resetRightHand()
+  effects.clear()
+  if (entry.mode === 'manual' && cameraActive) primeStrum()
+  showPreferences()
+  savePreferences()
+  section = entry.section
+  select('style').value = entry.style
+  input('bpm').value = String(entry.bpm)
+  el('speed').textContent = entry.bpm + ' BPM'
+  songLyrics.setMode(entry.mode)
+  setSong(entry.text, entry.name, entry.id, entry.lyrics)
+  applyPalette(entry.palette)
+  dialog.close()
+}
+function applyPalette(next: Palette) {
+  Object.assign(palette, next)
+  redraw()
+  save()
+}
+function setSong(
+  text: string,
+  name: string,
+  id?: string,
+  options?: Entry['lyrics'],
+) {
+  lyricText = text
+  songName = name
+  songId = id
+  el('song-name').textContent = name
+  songLyrics.setText(text, options)
+  button('fit-wheel').hidden = !parseLyrics(text).lines.some(
+    (line) => line.chords.length,
+  )
+}
+function library() {
+  if (loading) return
+  openDialog('个人曲库')
+  openLibrary(
+    body,
+    {
+      name: songName,
+      text: lyricText,
+      palette,
+      bpm: +input('bpm').value,
+      style: select('style').value as Style,
+      section,
+      mode: preferences.mode,
+      lyrics: songLyrics.settings(),
+    },
+    songId,
+    loadSong,
+    (id, name) => {
+      songId = id
+      songName = name
+      el('song-name').textContent = name
+    },
+  )
+}
+button('library').onclick = button('save-song').onclick = library
+button('lyrics-btn').onclick = () => openLyrics(false)
+button('fit-wheel').onclick = () => openLyrics(true)
+function openLyrics(fit: boolean) {
   openDialog('歌词与画面')
   body.innerHTML = `
     <button type="button" id="scan-open" class="dialog-action">图片识谱　<span>从谱图生成 ChordPro →</span></button>
@@ -604,21 +767,32 @@ button('lyrics-btn').onclick = () => {
     <textarea id="lyrics-text" placeholder="[C]窗边的风[G/B]轻轻吹过&#10;[Am7]远处的灯[F]慢慢亮了"></textarea>
     <div id="lyric-summary" role="status"></div>
     <div id="lyric-preview" hidden></div>
+    <section id="fit-preview" hidden>
+      <label class="switch-label"><input type="checkbox" id="auto-wheel">按谱配环<span id="fit-count"></span></label>
+      <div id="fit-names"></div>
+      <small id="fit-hint"></small>
+      <small id="fit-warning"></small>
+    </section>
     <label for="filter">摄像头滤镜</label>
     <select id="filter"><option value="none">原色</option><option value="grayscale(1) contrast(1.35)">黑白</option><option value="sepia(.7)">暖调</option></select>
     <div class="actions"><button class="primary" id="lyrics-apply">应用</button></div>`
   const area = el<HTMLTextAreaElement>('lyrics-text')
+  const auto = input('auto-wheel')
+  auto.checked = fit
+  let filename: string | undefined
   const scan = button('scan-open')
   scan.onclick = async () => {
     scan.disabled = true
     try {
       const { openScore } = await import('./score-editor')
       if (dialog.open && scan.isConnected)
-        openScore((source) => {
+        openScore((source, title, configure) => {
+          filename = title
+          auto.checked = configure
           area.value = source
           updatePreview()
           button('lyrics-apply').click()
-        })
+        }, !running && !loading)
     } catch {
       el('lyric-summary').textContent = '图片识谱加载失败，请刷新重试。'
     } finally {
@@ -628,20 +802,37 @@ button('lyrics-btn').onclick = () => {
   const preview = el('lyric-preview')
   const summary = el('lyric-summary')
   const updatePreview = () => {
-    const { lines, title } = parseLyrics(area.value)
+    const song = parseLyrics(area.value)
+    const { lines, title } = song
     const sample = lines.find((line) => line.chords.length)
     preview.hidden = !sample
     renderLine(preview, sample)
-    const count = new Set(
-      lines.flatMap((line) => line.chords.map((c) => c.name)),
-    ).size
+    const plan = planPalette(song, palette)
+    const count = plan.chords.length
+    const pages = Math.ceil(count / pageSize)
+    el('fit-preview').hidden = !sample
+    auto.disabled = !count || running || loading
+    if (auto.disabled) auto.checked = false
+    el('fit-count').textContent =
+      count + ' 格' + (pages > 1 ? ' · ' + pages + ' 页' : '')
+    el('fit-names').textContent = plan.chords.map(chordLabel).join('　')
+    el('fit-hint').textContent =
+      running || loading
+        ? '停止伴奏后可配环。'
+        : !count
+          ? '没有可用的和弦，保留原环。'
+          : auto.checked
+            ? '应用后将替换当前和弦环，按首次出现的顺序排列。调性为 ' +
+              notes[plan.palette.key] +
+              (plan.palette.mode === 'major' ? ' 大调' : ' 小调') +
+              '。'
+            : '勾选后按出现顺序替换当前和弦环。'
+    el('fit-warning').textContent = plan.unsupported.length
+      ? '仅显示在歌词中，暂不支持演奏的和弦有 ' + plan.unsupported.join('、')
+      : ''
+    button('lyrics-apply').textContent = auto.checked ? '应用并配环' : '应用'
     summary.textContent = sample
-      ? [
-          title,
-          lines.length + ' 行',
-          count + ' 种和弦',
-          '仅提示，换和弦仍由你控制',
-        ]
+      ? [title, lines.length + ' 行', '演奏时由你控制换和弦']
           .filter(Boolean)
           .join(' · ')
       : area.value.trim() && !lines.length
@@ -651,6 +842,7 @@ button('lyrics-btn').onclick = () => {
   }
   area.value = lyricText
   area.oninput = updatePreview
+  auto.onchange = updatePreview
   updatePreview()
   select('filter').value = video.style.filter || 'none'
   const picker = input('lyrics-file')
@@ -660,6 +852,7 @@ button('lyrics-btn').onclick = () => {
     try {
       const text = await file.text()
       if (!area.isConnected || picker.files?.[0] !== file) return
+      filename = file.name.replace(/\.[^.]+$/, '')
       area.value = text
       updatePreview()
     } catch {
@@ -667,8 +860,26 @@ button('lyrics-btn').onclick = () => {
     }
   }
   button('lyrics-apply').onclick = () => {
-    lyricText = area.value
-    songLyrics.setText(lyricText)
+    const song = parseLyrics(area.value)
+    const plan = planPalette(song, palette)
+    const existing =
+      filename === undefined &&
+      !!song.lines.length &&
+      (!song.title || song.title === parseLyrics(lyricText).title)
+    const name =
+      existing && songId
+        ? songName
+        : song.title ||
+          filename ||
+          (existing && songName) ||
+          song.lines[0]?.text.slice(0, 26) ||
+          (song.lines.length ? '未命名曲谱' : '')
+    notice('')
+    setSong(area.value, name, existing ? songId : undefined)
+    if (auto.checked && !running && !loading && plan.chords.length)
+      applyPalette(plan.palette)
+    if (plan.unsupported.length)
+      notice('仅作歌词提示的和弦有 ' + plan.unsupported.join('、'))
     video.style.filter = select('filter').value
     dialog.close()
   }
@@ -683,8 +894,11 @@ document.addEventListener('keydown', (e) => {
     (e.target as Element).closest('input,select,textarea')
   )
     return
-  if (/^[1-9]$/.test(e.key)) choose(+e.key - 1)
-  else if (e.code === 'Space' && !(e.target as Element).closest('button,a')) {
+  if (/^[1-9]$/.test(e.key)) choose(offset + +e.key - 1)
+  else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+    if (palette.slots.length > pageSize)
+      showPage(offset / pageSize + (e.code === 'BracketLeft' ? -1 : 1))
+  } else if (e.code === 'Space' && !(e.target as Element).closest('button,a')) {
     e.preventDefault()
     void play()
   } else if (e.key.toLowerCase() === 'a' || e.key.toLowerCase() === 'b')

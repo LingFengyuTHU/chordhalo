@@ -84,6 +84,38 @@ button:hover:enabled {
 .quiet {
   font-size: 14px;
 }
+#library {
+  margin-left: auto;
+  margin-right: 14px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  background: #e4ecdd;
+  color: #244b36;
+  font-weight: 600;
+}
+#wheel-pages {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+#wheel-pages button {
+  min-width: 32px;
+  font-size: 19px;
+  line-height: 1;
+}
+#song-name {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: #4a6956;
+}
+.song-actions {
+  margin: 8px 0 12px;
+  font-size: 14px;
+}
+.song-actions button {
+  white-space: nowrap;
+}
 .help-location {
   position: relative;
 }
@@ -287,8 +319,19 @@ h1 {
   display: grid;
   grid-template-columns: minmax(0, 2.4fr) minmax(242px, 0.9fr);
   gap: 18px;
+  align-items: start;
+}
+.stage-column {
+  min-width: 0;
+}
+@media (min-width: 641px) and (min-height: 660px) {
+  .stage-column {
+    position: sticky;
+    top: 12px;
+  }
 }
 .stage {
+  width: 100%;
   isolation: isolate;
   background: radial-gradient(ellipse at 30% 48%, #29483b, #102c25 75%);
   position: relative;
@@ -609,6 +652,7 @@ hr {
 }
 .transport {
   margin-top: 14px;
+  flex-wrap: wrap;
   padding: 13px 18px;
   justify-content: flex-start;
   min-height: 66px;
@@ -670,11 +714,166 @@ dialog::backdrop {
 .dialog-head button {
   font-size: 18px;
 }
+.editor-hint,
+.book p,
+#fit-preview small,
+.book small {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #526458;
+}
+dialog:has(#slots) {
+  width: min(660px, 94vw);
+}
 .editor-row {
   display: grid;
-  grid-template-columns: 1fr 1.4fr auto;
+  align-items: center;
+  grid-template-columns: 1fr 1.25fr 1.9fr 0.9fr auto;
   gap: 8px;
   margin: 7px 0;
+  font-size: 14px;
+}
+.editor-row strong {
+  overflow-wrap: anywhere;
+}
+.editor-row select {
+  min-width: 0;
+  padding: 8px 3px;
+}
+.editor-row button,
+.delete-song {
+  color: #904635;
+}
+#fit-preview,
+#book-form {
+  margin: 12px 0 16px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f1f5ec;
+  overflow-wrap: anywhere;
+}
+#fit-preview:has(:checked) {
+  box-shadow: inset 0 0 0 1px #789a72;
+}
+#fit-count {
+  margin-left: auto;
+  font-weight: 400;
+}
+#fit-names {
+  color: #255239;
+  font-weight: 600;
+  line-height: 1.7;
+  max-height: 7em;
+  overflow: auto;
+}
+#fit-preview small,
+.book small {
+  display: block;
+  margin-top: 4px;
+}
+#fit-preview #fit-warning {
+  color: #905221;
+}
+#auto-wheel,
+#scan-wheel {
+  accent-color: #315540;
+}
+.book {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.book-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.book input {
+  background: white;
+  border: 1px solid #cbd5c5;
+  border-radius: 7px;
+  padding: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.book .dialog-action {
+  flex: none;
+  padding: 10px 12px;
+  background: #e5eddc;
+}
+.book .primary {
+  padding: 10px 14px;
+}
+#book-search {
+  max-width: 46%;
+  margin-left: auto;
+}
+#book-message:not(:empty) {
+  margin: 10px 0 16px;
+  color: #426533;
+}
+#book-list {
+  margin-top: 14px;
+}
+.book-entry {
+  padding: 14px 0;
+  border-top: 1px solid #dbe1d7;
+}
+.book-entry > div {
+  flex: 1;
+  min-width: 0;
+}
+.current-song strong::before {
+  content: '●';
+  color: #699259;
+  font-size: 12px;
+  margin-right: 7px;
+}
+@media (max-width: 600px) {
+  .brand i {
+    display: none;
+  }
+  #library {
+    margin-right: 4px;
+    padding: 7px;
+  }
+  #wheel-pages {
+    gap: 5px;
+  }
+  .stage-foot:has(#wheel-pages:not([hidden])) #input-state {
+    display: none;
+  }
+  dialog {
+    padding: 16px;
+  }
+  .editor-row {
+    grid-template-columns: 1.2fr 1.7fr 1fr;
+    gap: 4px;
+    margin-bottom: 14px;
+  }
+  .editor-row strong {
+    grid-column: 1/3;
+  }
+  .editor-row button {
+    grid-column: 3;
+    grid-row: 1;
+    text-align: right;
+  }
+  .editor-row select {
+    font-size: 13px;
+  }
+  .book-row {
+    gap: 5px;
+  }
+  #book-form {
+    padding: 10px;
+  }
+  .book .dialog-action,
+  .book .primary {
+    padding: 10px 8px;
+  }
+  #help kbd {
+    display: none;
+  }
 }
 .actions {
   display: flex;
