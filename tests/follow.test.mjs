@@ -2,7 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FollowScore } from '../src/follow.ts'
 import { parseLyrics } from '../src/lyrics.ts'
-import { PinchGesture, pinchPose, RightHandGestures } from '../src/gestures.ts'
+import {
+  FollowPalm,
+  followPalmPose,
+  RightHandGestures,
+} from '../src/gestures.ts'
 
 test('follow keeps every occurrence, even repeated cues and instrumental lines', () => {
   const score = new FollowScore(
@@ -43,33 +47,29 @@ test('timed lyrics retain timestamp order, with no deduplication across lines', 
     [9, 9, 5],
   )
 })
-function classify(gap, depth = 0, scale = 1, reach = 1.6, aspect = 16 / 9) {
-  const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }))
-  world[5] = { x: -0.5, y: 1, z: 0 }
-  world[9] = { x: 0, y: 1, z: 0 }
-  world[17] = { x: 0.5, y: 1, z: 0 }
-  world[8] = { x: -0.4, y: reach, z: 0 }
-  world[4] = { x: -0.4 - gap, y: reach, z: depth }
-  const image = world.map((p) => ({
-    x: 0.5 + (p.x * 0.1 * scale) / aspect,
-    y: 0.7 - p.y * 0.1 * scale,
-    z: 0,
-  }))
-  return pinchPose(world, image, aspect)
+function fingers(reach, scale = 1, touch = false) {
+  const points = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }))
+  for (const [i, tip] of [8, 12, 16, 20].entries()) {
+    const x = (i - 1.5) * 0.3
+    points[tip - 2] = { x: x * scale, y: 1.2 * scale, z: 0 }
+    points[tip] = { x: x * scale, y: reach[i] * scale, z: 0 }
+  }
+  points[4] = touch ? points[8] : { x: -1.2 * scale, y: 0.8 * scale, z: 0 }
+  return followPalmPose(points)
 }
-test('pinch accounts for depth, aspect ratio, foreshortening and folded fingers', () => {
-  for (const ratio of [4 / 3, 16 / 9, 9 / 16])
-    for (const scale of [0.5, 1, 2]) {
-      assert.equal(classify(0.7, 0, scale, 1.6, ratio), 'apart')
-      assert.equal(classify(0.1, 0, scale, 1.6, ratio), 'touch')
-      assert.equal(classify(0.4, 0, scale, 1.6, ratio), 'between')
+test('left palm follows finger curl regardless of thumb position or distance', () => {
+  for (const scale of [0.03, 1, 2])
+    for (const touch of [false, true]) {
+      assert.equal(fingers([0.85, 0.7, 0.9, 0.94], scale, touch), 'gathered')
+      assert.equal(fingers([1.8, 1.9, 1.7, 1.55], scale, touch), 'open')
+      assert.equal(fingers([1.8, 1.9, 1.7, 1.25], scale, touch), 'open')
+      assert.equal(fingers([1.8, 1.9, 0.8, 0.8], scale, touch), 'neutral')
+      assert.equal(fingers([1.8, 0.8, 0.8, 0.8], scale, touch), 'neutral')
     }
-  assert.equal(classify(0.04, 0.75), 'between')
-  assert.equal(classify(0.04, 0, 0.15), null)
-  assert.equal(classify(0.04, 0, 1, 0.65), null)
+  assert.equal(fingers([1.8, 1.9, 1.7, 1.55], 0), null)
 })
 function perform(steps, interval = 34) {
-  const hand = new PinchGesture()
+  const hand = new FollowPalm()
   const hits = []
   let now = 0
   for (const [pose, frames] of steps)
@@ -79,17 +79,17 @@ function perform(steps, interval = 34) {
     }
   return hits
 }
-test('must see release before first contact, never repeat on a long hold', () => {
+test('opening requires a stable fist and cannot repeat while held', () => {
   for (const interval of [33, 42, 50, 80]) {
     assert.equal(
       perform(
         [
-          ['touch', 6],
-          ['apart', 4],
-          ['between', 2],
-          ['touch', 30],
-          ['apart', 5],
-          ['touch', 8],
+          ['open', 6],
+          ['gathered', 4],
+          ['neutral', 2],
+          ['open', 30],
+          ['gathered', 5],
+          ['open', 8],
         ],
         interval,
       ).length,
@@ -97,43 +97,61 @@ test('must see release before first contact, never repeat on a long hold', () =>
     )
   }
 })
-test('a stray frame, jitter, short release, occlusion or stalled camera cannot advance', () => {
+test('a stray frame, jitter, brief curl, occlusion or stalled camera cannot advance', () => {
   assert.deepEqual(
     perform([
-      ['apart', 6],
-      ['touch', 1],
-      ['between', 7],
+      ['gathered', 6],
+      ['open', 1],
+      ['neutral', 7],
       [null, 1],
-      ['touch', 6],
+      ['open', 6],
     ]),
     [],
   )
   assert.equal(
     perform([
-      ['apart', 5],
-      ['touch', 12],
-      ['apart', 1],
-      ['touch', 6],
-      ['between', 10],
-      ['touch', 7],
+      ['gathered', 5],
+      ['open', 12],
+      ['gathered', 1],
+      ['open', 6],
+      ['neutral', 10],
+      ['open', 7],
     ]).length,
     1,
   )
   assert.equal(
     perform([
-      ['apart', 5],
-      ['touch', 2],
-      ['apart', 3],
-      ['touch', 12],
+      ['gathered', 5],
+      ['open', 2],
+      ['gathered', 3],
+      ['open', 12],
     ]).length,
     1,
   )
-  const hand = new PinchGesture()
-  hand.update('apart', 0)
-  hand.update('apart', 70)
+  const hand = new FollowPalm()
+  hand.update('gathered', 0)
+  hand.update('gathered', 70)
   assert.equal(hand.ready, true)
-  hand.update('touch', 300)
-  assert.equal(hand.update('touch', 340), false)
+  hand.update('open', 300)
+  assert.equal(hand.update('open', 340), false)
+})
+test('a half-finished opening expires, but a held fist stays armed', () => {
+  assert.equal(
+    perform([
+      ['gathered', 4],
+      ['neutral', 18],
+      ['open', 6],
+    ]).length,
+    0,
+  )
+  assert.equal(
+    perform([
+      ['gathered', 60],
+      ['neutral', 2],
+      ['open', 20],
+    ]).length,
+    1,
+  )
 })
 test('manual strum fires on first full open frame only after stable gathering', () => {
   const hand = new RightHandGestures()

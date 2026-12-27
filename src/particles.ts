@@ -1,5 +1,5 @@
 type Hand = 'left' | 'right'
-type Action = 'fill' | 'section' | 'palm' | 'pinch'
+type Action = 'fill' | 'section' | 'palm' | 'advance'
 type Point = { x: number; y: number }
 
 type Spark = Point & {
@@ -140,8 +140,8 @@ export class StageParticles {
       235,
       Math.max(110, Math.min(this.width, this.height) * 0.48),
     )
-    const pinch = action === 'pinch'
-    const count = pinch ? 15 : palm ? 46 : 32
+    const advance = action === 'advance'
+    const count = advance ? 15 : palm ? 46 : 32
 
     // The palm opens a two-layer bloom. Fills use gold and section changes
     // use two rising blue sprays. Spread is in CSS pixels.
@@ -154,7 +154,7 @@ export class StageParticles {
         reach *
         (0.8 + Math.random() * 0.45) *
         (inner ? 0.55 : 1) *
-        (pinch ? 0.48 : 1)
+        (advance ? 0.48 : 1)
       this.emit({
         ...point,
         vx: Math.cos(angle) * speed,

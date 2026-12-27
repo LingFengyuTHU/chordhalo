@@ -339,7 +339,7 @@ export class Accompaniment {
     const { section, fill, transition } = this.arrangement
     let bassChange = false
     if (slot % 2 === 0) {
-      // Start on the selected cue even if the user pinches during startup.
+      // Start on the selected cue even if a gesture arrives during startup.
       const pending =
         this.step === 0 && this.pendingChord?.cue !== undefined
           ? undefined

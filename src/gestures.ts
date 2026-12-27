@@ -120,60 +120,53 @@ export class RightHandGestures {
   }
 }
 
-// Distinct thresholds for contact and release leave a dead band for jitter.
-// A bent fist can bring the tips close together inside the palm. Reject it
-// before measuring the gap. Image coordinates are corrected for aspect ratio.
-export function pinchPose(world: Point3D[], image: Point3D[], aspect: number) {
-  const width = distance(world[5], world[17])
-  const length = distance(world[0], world[9])
-  const scale = Math.max(width, 0.75 * length)
-  const projected = (a: number, b: number) =>
-    Math.hypot((image[a].x - image[b].x) * aspect, image[a].y - image[b].y)
-  const visible = Math.max(projected(5, 17), 0.75 * projected(0, 9))
-  if (
-    !(scale > 0 && length > 0 && visible > 0.035) ||
-    distance(world[0], world[8]) < length * 1.04
-  )
-    return null
-  const gap = distance(world[4], world[8]) / scale
-  const screen = projected(4, 8) / visible
-  if (gap >= 0.58 && screen >= 0.48) return 'apart'
-  if ((gap < 0.32 && screen < 0.34) || (gap < 0.46 && screen < 0.18))
-    return 'touch'
-  return 'between'
+// Follow mode uses the four long fingers. The thumb can rest naturally, and
+// one partly hidden finger need not prevent an otherwise clear opening.
+export function followPalmPose(points: Point3D[]) {
+  let curled = 0
+  let straight = 0
+  for (const tip of [8, 12, 16, 20]) {
+    const joint = distance(points[tip - 2], points[0])
+    if (!(joint > 0)) return null
+    const reach = distance(points[tip], points[0]) / joint
+    if (reach < 1.04) curled++
+    if (reach > 1.18) straight++
+  }
+  if (curled >= 3 && straight === 0) return 'gathered'
+  if (straight >= 3) return 'open'
+  return 'neutral'
 }
 
-export class PinchGesture {
-  private armed = false
-  private since = 0
+export class FollowPalm {
   private lastFrame = -Infinity
-  private lastPinch = -Infinity
-  private candidate: ReturnType<typeof pinchPose> = null
+  private lastAdvance = -Infinity
+  private armedUntil = -Infinity
+  private since = 0
+  private candidate: ReturnType<typeof followPalmPose> = null
 
   get ready() {
-    return this.armed
+    return this.lastFrame < this.armedUntil
   }
-  update(pose: ReturnType<typeof pinchPose>, now: number): boolean {
+
+  update(pose: ReturnType<typeof followPalmPose>, now: number): boolean {
     if (!pose || now - this.lastFrame > 160) {
-      this.armed = false
+      this.armedUntil = -Infinity
       this.candidate = null
     }
     this.lastFrame = now
     if (!pose) return false
-    if (this.candidate !== pose) {
-      this.since = now
+    if (pose !== this.candidate) {
       this.candidate = pose
+      this.since = now
     }
     const held = now - this.since
-    if (pose === 'apart' && held >= 60 && now - this.lastPinch >= 125)
-      this.armed = true
-    if (pose === 'touch' && this.armed && held >= 26) {
-      // Consume even a too-fast contact. A held pinch must never fire later.
-      this.armed = false
-      if (now - this.lastPinch < 210) return false
-      this.lastPinch = now
-      return true
-    }
-    return false
+    // Keep a held fist ready, but expire a half-finished opening. Two open
+    // frames reject a one-frame jump without a long hold on the beat.
+    if (pose === 'gathered' && held >= 55) this.armedUntil = now + 500
+    if (pose !== 'open' || held < 24 || !this.ready) return false
+    this.armedUntil = -Infinity
+    if (now - this.lastAdvance < 210) return false
+    this.lastAdvance = now
+    return true
   }
 }

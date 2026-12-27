@@ -10,8 +10,8 @@ import scalarBinary from '../node_modules/@mediapipe/tasks-vision/wasm/vision_wa
 import {
   extended,
   handPose,
-  pinchPose,
-  PinchGesture,
+  followPalmPose,
+  FollowPalm,
   RightHandGestures,
   type HandGesture,
 } from './gestures'
@@ -23,7 +23,7 @@ export interface HandPoint {
 
 interface CameraCallbacks {
   control(): 'auto' | 'manual' | 'follow' | 'blocked'
-  onPinch(point: HandPoint | null, ready: boolean, fired: boolean): void
+  onFollowPalm(point: HandPoint | null, ready: boolean, fired: boolean): void
   onPointer(point: HandPoint | null): void
   onRightPointer?(point: HandPoint | null, pointing: boolean): boolean | void
   onGesture(action: HandGesture): void
@@ -69,7 +69,7 @@ export class HandCamera {
   private stream: MediaStream | null = null
   private detector: HandLandmarker | null = null
   private rightHand = new RightHandGestures()
-  private pinch = new PinchGesture()
+  private followPalm = new FollowPalm()
 
   constructor(
     private video: HTMLVideoElement,
@@ -143,7 +143,7 @@ export class HandCamera {
   private track(result: HandLandmarkerResult, now: number) {
     const mode = this.callbacks.control()
     if (mode === 'blocked') {
-      this.pinch.update(null, now)
+      this.followPalm.update(null, now)
       this.rightHand.update(null, now)
       return
     }
@@ -161,22 +161,13 @@ export class HandCamera {
     const indexTip = result.landmarks[left]?.[8]
     if (mode === 'follow') {
       const points = result.landmarks[left]
-      const pose = points
-        ? pinchPose(
-            result.worldLandmarks[left],
-            points,
-            this.video.videoWidth / this.video.videoHeight,
-          )
-        : null
-      const fired = this.pinch.update(pose, now)
-      this.callbacks.onPinch(
-        pose && points
-          ? {
-              x: 1 - (points[4].x + points[8].x) / 2,
-              y: (points[4].y + points[8].y) / 2,
-            }
-          : null,
-        this.pinch.ready,
+      const pose = points ? followPalmPose(result.worldLandmarks[left]) : null
+      const fired = this.followPalm.update(pose, now)
+      // Anchor feedback to the palm rather than an unfolding fingertip.
+      const center = points?.[9]
+      this.callbacks.onFollowPalm(
+        pose && center ? { x: 1 - center.x, y: center.y } : null,
+        this.followPalm.ready,
         fired,
       )
     } else {
@@ -218,7 +209,7 @@ export class HandCamera {
 
   resetGestures() {
     this.rightHand = new RightHandGestures()
-    this.pinch = new PinchGesture()
+    this.followPalm = new FollowPalm()
   }
 
   stop(): void {
@@ -233,7 +224,7 @@ export class HandCamera {
     this.video.srcObject = null
     this.detector?.close()
     this.detector = null
-    this.rightHand = new RightHandGestures()
+    this.resetGestures()
     this.callbacks.onPointer(null)
     this.callbacks.onRightPointer?.(null, false)
   }

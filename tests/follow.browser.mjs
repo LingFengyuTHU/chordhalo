@@ -39,7 +39,7 @@ try {
       setInterval(() => ctx.fillRect(0, 0, 640, 480), 30)
       return frames.captureStream(30)
     }
-    window.pose = ''
+    window.pose = {}
     window.seen = 0
     window.strings = 0
     const play = AudioBufferSourceNode.prototype.start
@@ -47,11 +47,7 @@ try {
       if (this.buffer?.duration > 0.25) window.strings++
       return play.apply(this, args)
     }
-    window.detect = () => {
-      const pose = window.pose
-      window.seen++
-      if (!pose) return { landmarks: [], worldLandmarks: [] }
-      const right = ['open', 'gathered'].includes(pose)
+    function hand(pose, right) {
       const world = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }))
       for (const [i, tip] of [8, 12, 16, 20].entries()) {
         const x = (i - 1.5) * 0.32
@@ -59,13 +55,23 @@ try {
         world[tip - 2] = { x, y: 1.25, z: 0 }
         world[tip] = { x, y: pose === 'gathered' ? 0.68 : 1.8, z: 0 }
       }
-      world[4] = { ...world[8], x: pose === 'touch' ? -0.54 : -1.25 }
+      world[4] = { ...world[8], x: pose === 'thumb' ? -0.54 : -1.25 }
       const image = world.map((p) => ({
         x: (right ? 0.25 : 0.75) + p.x * 0.08,
         y: 0.7 - p.y * 0.11,
         z: 0,
       }))
-      return { worldLandmarks: [world], landmarks: [image] }
+      return { world, image }
+    }
+    window.detect = () => {
+      window.seen++
+      const hands = []
+      if (window.pose.left) hands.push(hand(window.pose.left, false))
+      if (window.pose.right) hands.push(hand(window.pose.right, true))
+      return {
+        worldLandmarks: hands.map((h) => h.world),
+        landmarks: hands.map((h) => h.image),
+      }
     }
   })
   await page.route('**/vision_bundle-*.js', (route) =>
@@ -74,11 +80,14 @@ try {
       body: 'export const FilesetResolver={isSimdSupported:()=>false}, HandLandmarker={createFromOptions:()=>({detectForVideo:window.detect,close(){}})}',
     }),
   )
-  const pose = async (name, count = 5) => {
-    await page.evaluate((value) => {
-      window.pose = value
-      window.seen = 0
-    }, name)
+  const pose = async (left, count = 5, right = '') => {
+    await page.evaluate(
+      (value) => {
+        window.pose = value
+        window.seen = 0
+      },
+      { left, right },
+    )
     await page.waitForFunction((n) => window.seen >= n, count)
   }
   await page.goto(server.resolvedUrls.local[0])
@@ -136,20 +145,32 @@ try {
   await page.waitForSelector('#camera:text("关闭摄像头")')
   await click('#play')
   await page.waitForSelector('#stage-state:text("伴奏进行中")')
-  await pose('touch', 7)
+  await pose('open', 7)
+  assert.equal(await text('#input-state'), '左手轻握拳')
+  await pose('thumb')
+  await pose('open')
   await position(0)
-  await pose('apart')
-  await pose('touch', 3)
+  await pose('gathered')
+  assert.equal(await text('#input-state'), '张掌换和弦')
+  await pose('open', 3)
   await position(1)
-  await pose('touch', 25)
+  await pose('open', 25)
   await position(1)
-  await pose('apart')
+  await pose('gathered')
   await pose('', 3)
-  await pose('touch')
+  await pose('open')
   await position(1)
-  await pose('apart')
-  await pose('touch', 3)
+  await page.evaluate(() => {
+    window.filled = false
+    const fill = document.querySelector('#fill')
+    new MutationObserver(() => {
+      if (fill.textContent === '已预约加花') window.filled = true
+    }).observe(fill, { childList: true })
+  })
+  await pose('gathered', 6, 'gathered')
+  await pose('open', 5, 'open')
   await position(2)
+  assert.ok(await page.evaluate(() => window.filled))
   await pose('')
   assert.equal(await text('#current'), 'D/F#')
   await page.evaluate(() => {
@@ -169,15 +190,15 @@ try {
   await click('#free-play')
   assert.ok(await page.isVisible('#wheel'))
   await page.selectOption('#performance-mode', 'manual')
-  await pose('open')
+  await pose('', 5, 'open')
   await page.evaluate(() => {
     window.strings = 0
   })
-  await pose('gathered')
-  await pose('open', 3)
+  await pose('', 5, 'gathered')
+  await pose('', 3, 'open')
   const strings = await page.evaluate(() => window.strings)
   assert.equal(strings, 5)
-  await pose('open', 12)
+  await pose('', 12, 'open')
   assert.equal(await page.evaluate(() => window.strings), strings)
   await click('#camera')
   await page.reload()
@@ -196,7 +217,7 @@ try {
   assert.ok(await page.isVisible('#speed-wrap'))
   assert.deepEqual(errors, [])
   console.log(
-    'Verified follow navigation, pinch, beat sync, manual strum, library, mobile and wheel fallback',
+    'Verified follow navigation, left palm, simultaneous fill, beat sync, manual strum, library, mobile and wheel fallback',
   )
 } finally {
   await browser.close()

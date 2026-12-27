@@ -119,7 +119,7 @@ let lyricText = ''
 let songId: string | undefined
 let songName = ''
 let firstBeat = true
-let pinchState = 'absent'
+let leftPalmState = 'absent'
 const currentChord = () =>
   songLyrics.following
     ? songLyrics.score.cues[songLyrics.score.current].chord
@@ -284,7 +284,7 @@ function refresh() {
     preferences.mode === 'manual'
       ? '左手选和弦，右手收拢再张开扫弦。'
       : following
-        ? '左手拇指和食指捏合一次，下一拍换和弦。松开后可再次捏合。'
+        ? '左手轻握再张掌，下一拍换和弦。右手张掌加花。'
         : '左手指向和弦，下一拍切换。'
   button('play').textContent =
     preferences.mode === 'manual'
@@ -326,9 +326,9 @@ function showPage(page: number) {
 }
 button('prev-wheel').onclick = () => showPage(offset / pageSize - 1)
 button('next-wheel').onclick = () => showPage(offset / pageSize + 1)
-function showInput(state?: 'absent' | 'ready' | 'release') {
-  if (state) pinchState = state
-  if (!cameraActive || !songLyrics.following) pinchState = 'absent'
+function showInput(state?: 'absent' | 'ready' | 'gather') {
+  if (state) leftPalmState = state
+  if (!cameraActive || !songLyrics.following) leftPalmState = 'absent'
   const label = !songLyrics.following
     ? cameraActive
       ? '手势已开启'
@@ -339,10 +339,10 @@ function showInput(state?: 'absent' | 'ready' | 'release') {
         ? '准备跟谱'
         : songLyrics.score.pending !== null
           ? '已预约'
-          : pinchState === 'ready'
-            ? '捏合换和弦'
-            : pinchState === 'release'
-              ? '松开手指'
+          : leftPalmState === 'ready'
+            ? '张掌换和弦'
+            : leftPalmState === 'gather'
+              ? '左手轻握拳'
               : '等待左手'
   if (el('input-state').textContent !== label)
     el('input-state').textContent = label
@@ -665,17 +665,17 @@ button('camera').onclick = async () => {
           : songLyrics.following
             ? 'follow'
             : preferences.mode,
-      onPinch: (p, ready, fired) => {
+      onFollowPalm: (p, ready, fired) => {
         const point = stagePoint(p)
         updateTrail('left', point)
-        showInput(point ? (ready ? 'ready' : 'release') : 'absent')
+        showInput(point ? (ready ? 'ready' : 'gather') : 'absent')
         if (
           fired &&
           point &&
           running &&
           requestCue(songLyrics.score.current + 1)
         )
-          effects.burst('pinch', point)
+          effects.burst('advance', point)
       },
       onPointer: pointer,
       onRightPointer: (p, pointing) => {
@@ -743,7 +743,7 @@ button('help').onclick = () => {
   openDialog('演奏指南')
   body.innerHTML = `<dl class="guide-list">
     <dt>自动伴奏</dt><dd>选好调、速度和节奏型后点击「开始伴奏」。左手食指停在色环上，下一拍换和弦。右手比 V 预约切段，收拢再张掌预约一次随机加花。</dd>
-    <dt>跟谱弹唱</dt><dd>导入带和弦的歌词后选「跟谱弹唱」。开始伴奏，左手在画面左侧，拇指和食指先分开再捏合，下一拍换和弦。每次捏合后松开。← → 换和弦，↑ ↓ 换行，也可点歌词上的和弦或「定位」跳转。</dd>
+    <dt>跟谱弹唱</dt><dd>导入带和弦的歌词后选「跟谱弹唱」。开始伴奏后，把左手放在画面左侧，轻握拳，看到「张掌换和弦」就张开手掌。下一拍换和弦，每次换和弦前先收手。← → 换和弦，↑ ↓ 换行，也可点歌词上的和弦或「定位」跳转。</dd>
     <dt>手动扫弦</dt><dd>左手选中的和弦立即生效。右手每收拢再张开一次，就扫一次弦。也可以点击「扫弦一次」，或用数字键选和弦、空格扫弦。</dd>
     <dt>和弦歌词</dt><dd>从「歌词与画面」导入 TXT、LRC 或 ChordPro，也可点「图片识谱」识别并拖动和弦校对。把 [Am7] 写在要换和弦的字前面，金色和弦会显示在歌词上方。自由选区左上角可拖动，右下角可缩放。</dd>
     <dt>配环与曲库</dt><dd>导入时可勾选「按谱配环」，也可在停止伴奏后从右侧配环。G/B 的最低音是 B。超过 9 格可按 [ 和 ] 翻页，用数字键选本页和弦。点「保存到曲库」保存当前曲谱和设置，下次从顶部「个人曲库」载入。</dd>
@@ -957,7 +957,7 @@ function openLyrics(fit: boolean) {
     <div id="lyric-summary" role="status"></div>
     <div id="lyric-preview" hidden></div>
     <section id="fit-preview" hidden>
-      <label class="switch-label" id="import-follow-wrap"><input type="checkbox" id="import-follow">跟谱弹唱 · 左手捏合换和弦</label>
+      <label class="switch-label" id="import-follow-wrap"><input type="checkbox" id="import-follow">跟谱弹唱 · 左手轻握再张掌换和弦</label>
       <label class="switch-label"><input type="checkbox" id="auto-wheel">按谱配环<span id="fit-count"></span></label>
       <div id="fit-names"></div>
       <small id="fit-hint"></small>
